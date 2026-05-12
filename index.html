@@ -1,0 +1,3131 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TraceRubber MES — Système de traçabilité industrielle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<!-- ══ Firebase SDK (Cloud Firestore) ══ -->
+<script type="module">
+  import { initializeApp }       from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getFirestore, doc, getDoc, setDoc, deleteDoc }
+                                  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  // ╔══════════════════════════════════════════════════════════╗
+  // ║  CONFIGURATION FIREBASE — Remplacez par vos propres     ║
+  // ║  valeurs depuis console.firebase.google.com             ║
+  // ╚══════════════════════════════════════════════════════════╝
+  const firebaseConfig = {
+    apiKey:            "VOTRE_API_KEY",
+    authDomain:        "VOTRE_PROJECT.firebaseapp.com",
+    projectId:         "VOTRE_PROJECT_ID",
+    storageBucket:     "VOTRE_PROJECT.appspot.com",
+    messagingSenderId: "VOTRE_SENDER_ID",
+    appId:             "VOTRE_APP_ID"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db  = getFirestore(app);
+
+  // Expose l'API cloud à l'application (remplace window.storage)
+  window._firestore = {
+    async get(key) {
+      try {
+        const snap = await getDoc(doc(db, 'mes_data', key));
+        if (!snap.exists()) return null;
+        return { value: JSON.stringify(snap.data().payload) };
+      } catch(e) { console.error('[Firestore.get]', e); return null; }
+    },
+    async set(key, value) {
+      try {
+        const payload = typeof value === 'string' ? JSON.parse(value) : value;
+        await setDoc(doc(db, 'mes_data', key), { payload, updatedAt: Date.now() });
+        return { key, value };
+      } catch(e) { console.error('[Firestore.set]', e); return null; }
+    },
+    async delete(key) {
+      try {
+        await deleteDoc(doc(db, 'mes_data', key));
+        return { key, deleted: true };
+      } catch(e) { console.error('[Firestore.delete]', e); return null; }
+    }
+  };
+
+  // Signale que Firebase est prêt
+  window._firebaseReady = true;
+  document.dispatchEvent(new Event('firebaseReady'));
+</script>
+<style>
+:root {
+  --bg: #0a0e14;
+  --bg2: #111620;
+  --bg3: #1a2133;
+  --bg4: #1e2a40;
+  --border: rgba(100,160,255,0.12);
+  --border2: rgba(100,160,255,0.22);
+  --text: #c8d8f0;
+  --text2: #7a9abf;
+  --text3: #4a6a8f;
+  --green: #22c55e;
+  --green-dim: rgba(34,197,94,0.15);
+  --orange: #f59e0b;
+  --orange-dim: rgba(245,158,11,0.15);
+  --red: #ef4444;
+  --red-dim: rgba(239,68,68,0.15);
+  --blue: #3b82f6;
+  --blue-dim: rgba(59,130,246,0.15);
+  --cyan: #06b6d4;
+  --cyan-dim: rgba(6,182,212,0.12);
+  --accent: #4f8ef7;
+  --font: 'IBM Plex Sans', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --radius: 6px;
+  --radius2: 10px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; line-height: 1.5; min-height: 100vh; }
+
+/* HEADER */
+.header { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 0 24px; display: flex; align-items: center; gap: 20px; height: 52px; position: sticky; top: 0; z-index: 100; }
+.logo { display: flex; align-items: center; gap: 10px; }
+.logo-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+.logo-text { font-weight: 600; font-size: 15px; letter-spacing: -0.3px; color: #e8f0ff; }
+.logo-sub { font-size: 12px; color: var(--text2); margin-left: 4px; }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+.status-badge { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--green); background: var(--green-dim); border: 1px solid rgba(34,197,94,0.25); padding: 4px 10px; border-radius: 20px; }
+.time { font-family: var(--mono); font-size: 13px; color: var(--text2); }
+
+/* TABS */
+.tabs-bar { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 0 24px; display: flex; gap: 0; overflow-x: auto; }
+.tabs-bar::-webkit-scrollbar { height: 3px; }
+.tabs-bar::-webkit-scrollbar-track { background: transparent; }
+.tabs-bar::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+.tab { display: flex; align-items: center; gap: 8px; padding: 12px 16px; cursor: pointer; border-bottom: 2px solid transparent; font-size: 13px; color: var(--text2); white-space: nowrap; transition: all .2s; position: relative; }
+.tab:hover { color: var(--text); background: var(--bg3); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab-num { width: 20px; height: 20px; border-radius: 50%; background: var(--bg4); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 500; font-family: var(--mono); }
+.tab.active .tab-num { background: var(--blue-dim); color: var(--accent); }
+.tab-badge { position: absolute; top: 8px; right: 8px; width: 16px; height: 16px; border-radius: 50%; background: var(--red); font-size: 10px; display: flex; align-items: center; justify-content: center; color: white; font-weight: 600; }
+
+/* CONTENT */
+.content { padding: 24px; max-width: 1400px; margin: 0 auto; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* KPI ROW */
+.kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+.kpi-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); padding: 16px 20px; }
+.kpi-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px; }
+.kpi-value { font-size: 28px; font-weight: 600; font-family: var(--mono); line-height: 1; margin-bottom: 6px; }
+.kpi-delta { font-size: 12px; display: flex; align-items: center; gap: 4px; }
+.kpi-delta.up { color: var(--green); }
+.kpi-delta.down { color: var(--red); }
+.kpi-delta.neutral { color: var(--text2); }
+
+/* GRID LAYOUT */
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+.span-2 { grid-column: span 2; }
+
+/* CARD */
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); }
+.card-header { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+.card-title { font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text2); }
+.card-body { padding: 20px; }
+
+/* FORM ELEMENTS */
+.form-group { margin-bottom: 16px; }
+.form-label { display: block; font-size: 11px; color: var(--text3); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.6px; }
+.form-input { width: 100%; background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--radius); padding: 8px 12px; color: var(--text); font-family: var(--mono); font-size: 13px; outline: none; transition: border-color .2s; }
+.form-input:focus { border-color: var(--accent); }
+.form-input-unit { display: flex; }
+.form-input-unit .form-input { border-radius: var(--radius) 0 0 var(--radius); }
+.unit-badge { background: var(--bg4); border: 1px solid var(--border2); border-left: none; border-radius: 0 var(--radius) var(--radius) 0; padding: 8px 12px; font-size: 12px; color: var(--text2); }
+.form-select { width: 100%; background: var(--bg3); border: 1px solid var(--border2); border-radius: var(--radius); padding: 8px 12px; color: var(--text); font-family: var(--font); font-size: 13px; outline: none; cursor: pointer; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: var(--radius); font-family: var(--font); font-size: 13px; font-weight: 500; cursor: pointer; transition: all .2s; border: 1px solid; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: white; }
+.btn-primary:hover { background: #3a7ef5; }
+.btn-secondary { background: transparent; border-color: var(--border2); color: var(--text); }
+.btn-secondary:hover { background: var(--bg3); }
+.btn-danger { background: var(--red-dim); border-color: rgba(239,68,68,0.3); color: var(--red); }
+.btn-save { background: rgba(6,182,212,0.15); border-color: rgba(6,182,212,0.4); color: var(--cyan); font-weight: 600; }
+.btn-save:hover { background: rgba(6,182,212,0.25); }
+
+/* Process mini-tabs (Tracabilité + Monitoring) */
+.proc-tab, .mon-ptab {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 9px 13px; font-size: 12px; font-weight: 500;
+  color: var(--text2); background: transparent;
+  border: none; border-bottom: 2px solid transparent;
+  cursor: pointer; font-family: var(--font);
+  white-space: nowrap; transition: all .15s;
+}
+.proc-tab:hover, .mon-ptab:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+.proc-tab.active, .mon-ptab.active { color: var(--cyan); border-bottom-color: var(--cyan); background: rgba(6,182,212,0.06); }
+
+/* Unified lot table */
+.lot-block { margin-bottom:0; border-bottom:1px solid var(--border); }
+.lot-block:last-child { border-bottom:none; }
+.lot-block-header { display:flex; align-items:center; gap:10px; padding:12px 16px; background:var(--bg3); cursor:pointer; }
+.lot-block-header:hover { background:var(--bg4); }
+.lot-block-body { padding:0; }
+
+/* Step progress bar */
+.steps-bar { display:flex; align-items:center; gap:0; padding:10px 16px 0; }
+.step-pill { flex:1; height:28px; display:flex; align-items:center; justify-content:center;
+  font-size:10px; font-weight:600; letter-spacing:.4px; border:1px solid rgba(255,255,255,0.05);
+  position:relative; }
+.step-pill:first-child { border-radius:4px 0 0 4px; }
+.step-pill:last-child  { border-radius:0 4px 4px 0; }
+.step-pill.done  { background:rgba(34,197,94,0.2);  color:var(--green); }
+.step-pill.warn  { background:rgba(245,158,11,0.2); color:var(--orange); }
+.step-pill.err   { background:rgba(239,68,68,0.2);  color:var(--red); }
+.step-pill.empty { background:rgba(255,255,255,0.03); color:var(--text3); }
+.step-arrow { width:0; height:0; border-top:14px solid transparent; border-bottom:14px solid transparent; border-left:8px solid; flex-shrink:0; }
+
+/* BATCH ID */
+.batch-id { font-family: var(--mono); font-size: 14px; color: var(--cyan); font-weight: 500; }
+.auto-badge { font-size: 10px; background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(6,182,212,0.25); border-radius: 12px; padding: 2px 8px; }
+
+/* TABLE */
+.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data-table th { text-align: left; padding: 10px 12px; font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 1px solid var(--border); }
+.data-table td { padding: 11px 12px; border-bottom: 1px solid rgba(100,160,255,0.06); }
+.data-table tr:last-child td { border-bottom: none; }
+.data-table tr:hover td { background: var(--bg3); }
+
+/* BADGES */
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 500; }
+.badge-green { background: var(--green-dim); color: var(--green); border: 1px solid rgba(34,197,94,0.2); }
+.badge-orange { background: var(--orange-dim); color: var(--orange); border: 1px solid rgba(245,158,11,0.2); }
+.badge-red { background: var(--red-dim); color: var(--red); border: 1px solid rgba(239,68,68,0.2); }
+.badge-blue { background: var(--blue-dim); color: var(--blue); border: 1px solid rgba(59,130,246,0.2); }
+.badge-gray { background: rgba(100,160,255,0.08); color: var(--text2); border: 1px solid var(--border); }
+
+/* PROCESS INDICATORS */
+.param-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.param-row:last-child { border-bottom: none; }
+.param-name { font-size: 13px; color: var(--text2); }
+.param-value { font-family: var(--mono); font-weight: 500; }
+.param-bar { flex: 1; height: 4px; background: var(--bg4); border-radius: 2px; margin: 0 16px; }
+.param-fill { height: 100%; border-radius: 2px; transition: width .5s; }
+
+/* ALARM */
+.alarm-banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: var(--radius); border-left: 3px solid; margin-bottom: 12px; }
+.alarm-banner.critical { background: var(--red-dim); border-color: var(--red); color: var(--red); }
+.alarm-banner.warning { background: var(--orange-dim); border-color: var(--orange); color: var(--orange); }
+.alarm-banner.info { background: var(--blue-dim); border-color: var(--blue); color: var(--blue); }
+.alarm-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1s infinite; flex-shrink: 0; }
+.alarm-text { flex: 1; font-size: 13px; }
+.alarm-time { font-size: 11px; font-family: var(--mono); opacity: .7; }
+
+/* MOONEY CALCULATOR */
+.mooney-result { margin-top: 20px; padding: 20px; border-radius: var(--radius2); border: 2px solid; text-align: center; }
+.mooney-result.conforme { background: var(--green-dim); border-color: rgba(34,197,94,.4); }
+.mooney-result.rectifiable { background: var(--orange-dim); border-color: rgba(245,158,11,.4); }
+.mooney-result.ecarte { background: var(--red-dim); border-color: rgba(239,68,68,.4); }
+.mooney-decision { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+.mooney-conforme .mooney-decision { color: var(--green); }
+.mooney-rectifiable .mooney-decision { color: var(--orange); }
+.mooney-ecarte .mooney-decision { color: var(--red); }
+
+/* THERMAL PROFILE */
+.thermal-bar { display: flex; height: 32px; border-radius: var(--radius); overflow: hidden; margin-bottom: 8px; }
+.thermal-zone { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 500; font-family: var(--mono); transition: all .3s; }
+
+/* ANDON */
+.andon-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.andon-cell { border-radius: var(--radius2); padding: 20px; text-align: center; border: 1px solid; }
+.andon-cell.ok { background: var(--green-dim); border-color: rgba(34,197,94,.3); }
+.andon-cell.warn { background: var(--orange-dim); border-color: rgba(245,158,11,.3); }
+.andon-cell.stop { background: var(--red-dim); border-color: rgba(239,68,68,.3); animation: blink .8s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.5} }
+.andon-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 8px; }
+.andon-status { font-size: 22px; font-weight: 600; }
+.andon-cell.ok .andon-label, .andon-cell.ok .andon-status { color: var(--green); }
+.andon-cell.warn .andon-label, .andon-cell.warn .andon-status { color: var(--orange); }
+.andon-cell.stop .andon-label, .andon-cell.stop .andon-status { color: var(--red); }
+
+/* OEE RING */
+.oee-container { display: flex; align-items: center; gap: 24px; }
+.oee-ring { position: relative; width: 120px; height: 120px; flex-shrink: 0; }
+.oee-ring svg { transform: rotate(-90deg); }
+.oee-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
+.oee-percent { font-size: 22px; font-weight: 600; font-family: var(--mono); color: var(--green); }
+.oee-sub { font-size: 10px; color: var(--text3); }
+
+/* TRACABILITY TREE */
+.trace-tree { font-family: var(--mono); font-size: 12px; }
+.trace-node { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid rgba(100,160,255,.06); }
+.trace-node:last-child { border-bottom: none; }
+.trace-indent { padding-left: 24px; }
+.trace-indent2 { padding-left: 48px; }
+.trace-icon { width: 24px; height: 24px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 12px; flex-shrink: 0; }
+
+/* CAPA */
+.capa-card { background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius2); padding: 16px; margin-bottom: 12px; }
+.capa-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
+.capa-id { font-family: var(--mono); font-size: 11px; color: var(--text3); }
+.progress-bar { height: 6px; background: var(--bg4); border-radius: 3px; overflow: hidden; margin-top: 10px; }
+.progress-fill { height: 100%; border-radius: 3px; transition: width 1s; }
+
+/* CHART CONTAINERS */
+.chart-wrap { position: relative; height: 200px; }
+.chart-wrap-lg { position: relative; height: 260px; }
+
+/* SEPARATOR */
+.section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text3); margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+
+/* STOCK INDICATOR */
+.stock-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(100,160,255,.06); }
+.stock-name { flex: 1; font-size: 13px; }
+.stock-qty { font-family: var(--mono); font-size: 13px; }
+.stock-bar-wrap { width: 80px; height: 6px; background: var(--bg4); border-radius: 3px; }
+.stock-bar { height: 100%; border-radius: 3px; }
+
+/* EPAISSEUR CHART */
+.epaisseur-vals { display: flex; align-items: flex-end; gap: 3px; height: 60px; margin-top: 8px; }
+.epaisseur-bar { flex: 1; border-radius: 2px 2px 0 0; min-height: 4px; transition: all .3s; }
+
+/* scrollbar */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 4px; }
+
+@media (max-width: 900px) {
+  .kpi-row { grid-template-columns: repeat(2,1fr); }
+  .grid-2 { grid-template-columns: 1fr; }
+  .grid-3 { grid-template-columns: 1fr; }
+  .andon-grid { grid-template-columns: repeat(2,1fr); }
+}
+</style>
+</head>
+<body>
+
+<!-- ══════════════ LOGIN OVERLAY ══════════════ -->
+<div id="login-overlay" style="position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;align-items:center;justify-content:center;">
+  <div style="width:100%;max-width:420px;padding:20px;">
+    <div style="text-align:center;margin-bottom:36px;">
+      <div style="display:inline-flex;align-items:center;gap:10px;margin-bottom:10px;">
+        <div style="width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:pulse 2s infinite;"></div>
+        <span style="font-size:22px;font-weight:600;color:#e8f0ff;letter-spacing:-0.5px;">TraceRubber MES</span>
+      </div>
+      <div style="font-size:12px;color:var(--text3);letter-spacing:0.5px;">Système de traçabilité industrielle — Mélange Caoutchouc</div>
+    </div>
+    <div style="background:var(--bg2);border:1px solid var(--border2);border-radius:12px;padding:32px;">
+      <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.8px;color:var(--text3);margin-bottom:20px;">Authentification</div>
+      <div id="login-error" style="display:none;background:var(--red-dim);border:1px solid rgba(239,68,68,0.3);color:var(--red);border-radius:6px;padding:10px 14px;font-size:13px;margin-bottom:16px;">
+        ⚠ Identifiant ou mot de passe incorrect.
+      </div>
+      <div style="margin-bottom:14px;">
+        <label style="display:block;font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:0.6px;margin-bottom:6px;">Login</label>
+        <input id="inp-login" type="text" autocomplete="username"
+          style="width:100%;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:10px 14px;color:var(--text);font-family:var(--mono);font-size:14px;outline:none;transition:border-color .2s;"
+          placeholder="ex: MZakaria"
+          onfocus="this.style.borderColor='var(--accent)'"
+          onblur="this.style.borderColor='var(--border2)'"
+          onkeydown="if(event.key==='Enter')document.getElementById('inp-pass').focus()">
+      </div>
+      <div style="margin-bottom:20px;">
+        <label style="display:block;font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:0.6px;margin-bottom:6px;">Mot de passe</label>
+        <div style="position:relative;">
+          <input id="inp-pass" type="password" autocomplete="current-password"
+            style="width:100%;background:var(--bg3);border:1px solid var(--border2);border-radius:6px;padding:10px 40px 10px 14px;color:var(--text);font-family:var(--mono);font-size:14px;outline:none;transition:border-color .2s;"
+            placeholder="••••••••"
+            onfocus="this.style.borderColor='var(--accent)'"
+            onblur="this.style.borderColor='var(--border2)'"
+            onkeydown="if(event.key==='Enter')doLogin()">
+          <span onclick="togglePass()" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;color:var(--text3);font-size:14px;" id="eye-icon">👁</span>
+        </div>
+      </div>
+      <button onclick="doLogin()" id="login-btn" style="width:100%;padding:11px;background:var(--accent);border:none;border-radius:6px;color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:var(--font);transition:background .2s;letter-spacing:0.3px;">
+        Connexion →
+      </button>
+    </div>
+    <div style="text-align:center;margin-top:20px;font-size:11px;color:var(--text3);">
+      TraceRubber MES v4.0 · Accès sécurisé · <span style="color:var(--green);">●</span> Serveur actif
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ APP WRAPPER ══════════════ -->
+<div id="app-wrapper" style="display:none;">
+
+<!-- HEADER -->
+<div class="header">
+  <div class="logo">
+    <div class="logo-dot"></div>
+    <span class="logo-text">TraceRubber MES</span>
+    <span class="logo-sub">Système de traçabilité industrielle — Mélange Caoutchouc</span>
+  </div>
+  <div class="header-right">
+    <span class="status-badge">
+      <span style="width:6px;height:6px;border-radius:50%;background:var(--green);"></span>
+      Production active
+    </span>
+    <span class="time" id="clock">17:24:08</span>
+    <span id="storage-driver-badge" title="Driver de stockage actif" style="font-size:11px;color:var(--text3);font-family:var(--mono);padding:3px 8px;border:1px solid var(--border);border-radius:4px;">💾 local</span>
+    <div id="user-badge" style="display:flex;align-items:center;gap:8px;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;padding:5px 12px;font-size:12px;">
+      <span style="width:7px;height:7px;border-radius:50%;background:var(--accent);flex-shrink:0;"></span>
+      <span id="user-display" style="font-family:var(--mono);color:var(--text);">—</span>
+      <span id="role-badge" class="badge badge-blue" style="font-size:10px;">—</span>
+      <button onclick="doLogout()" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:13px;margin-left:4px;" title="Déconnexion">⏻</button>
+    </div>
+  </div>
+</div>
+
+<!-- TABS -->
+<div class="tabs-bar">
+  <div class="tab active" onclick="switchTab(0)"><span class="tab-num">1</span>Réception / Prémix</div>
+  <div class="tab" onclick="switchTab(1)"><span class="tab-num">2</span>Mélange</div>
+  <div class="tab" onclick="switchTab(2)"><span class="tab-num">3</span>Labo / QC <span class="tab-badge">3</span></div>
+  <div class="tab" onclick="switchTab(3)"><span class="tab-num">4</span>Réchauffage</div>
+  <div class="tab" onclick="switchTab(4)"><span class="tab-num">5</span>Calandrage</div>
+  <div class="tab" onclick="switchTab(5)"><span class="tab-num">6</span>Monitoring</div>
+  <div class="tab" onclick="switchTab(6)"><span class="tab-num">7</span>Traçabilité</div>
+  <div class="tab" onclick="switchTab(7)"><span class="tab-num">8</span>CAPA / NC</div>
+  <div class="tab" id="tab-admin-btn" style="display:none;" onclick="window._safeSwitchTab(8)"><span class="tab-num" style="background:var(--red-dim);color:var(--red);">⚙</span>Administration</div>
+</div>
+
+<div class="content">
+
+<!-- =================== TAB 1 : RECEPTION / PREMIX =================== -->
+<div class="tab-panel active" id="tab-0">
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-label">Batches créés (semaine)</div>
+      <div class="kpi-value" style="color:var(--green)">12</div>
+      <div class="kpi-delta up">↑ +3 vs S-1</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Taux rejet MP</div>
+      <div class="kpi-value" style="color:var(--red)">2.4%</div>
+      <div class="kpi-delta down">↓ -0.6% — Amélioration</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Temps moyen prémix</div>
+      <div class="kpi-value" style="color:var(--text)">18<span style="font-size:14px;font-weight:400;color:var(--text2)">min</span></div>
+      <div class="kpi-delta neutral">Cible : 20 min</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Lots en attente</div>
+      <div class="kpi-value" style="color:var(--orange)">1</div>
+      <div class="kpi-delta neutral">Stock OK</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Créer un nouveau batch -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Créer un nouveau batch</span>
+        <span class="auto-badge">Auto-incrémenté</span>
+      </div>
+      <div class="card-body">
+        <div class="form-group">
+          <label class="form-label">N° Batch généré</label>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="batch-id" id="batch-num">BT-2025-0847</span>
+            <span class="auto-badge">✓ Auto</span>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="form-group">
+            <label class="form-label">N° Lot MP</label>
+            <input class="form-input" value="MP-2025-1156" id="lot-mp">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Température</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" step="0.1" value="1.2" id="humidite">
+              <span class="unit-badge">°C</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Humidité</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" step="0.1" value="1.2" id="humidite">
+              <span class="unit-badge">%</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Teneur humidité MP (%)</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" step="0.1" value="1.2" id="humidite">
+              <span class="unit-badge">%</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Opérateur</label>
+            <select class="form-select">
+              <option>K. abdessamadx</option>
+              <option>A. hassan</option>
+              <option>M. Aalaoui</option>
+              <option>F. Benchekroun</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Type de Vulcanisation</label>
+            <select class="form-select">
+              <option>110°C</option>
+              <option>140°C</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Masse (kg)</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" value="100" id="masse">
+              <span class="unit-badge">kg</span>
+            </div>
+          </div>
+        </div>
+        <div id="humidite-alert" style="display:none;" class="alarm-banner warning" style="margin-bottom:12px;">
+          <span class="alarm-dot"></span>
+          <span class="alarm-text">Teneur en humidité élevée — séchage recommandé avant mélange</span>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-primary" onclick="creerBatch()">✓ Créer le batch</button>
+          <button class="btn btn-secondary" onclick="resetForm()">↺ Réinitialiser</button>
+          <button class="btn btn-save" onclick="saveReception()">💾 Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Historique lots MP -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Historique lots MP récents</span>
+        <span class="badge badge-gray">↻ Temps réel</span>
+      </div>
+      <div class="card-body" style="padding:0;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Lot MP</th>
+              <th>Fournisseur</th>
+              <th>Type / Humidité</th>
+              <th>Date</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="batch-id">MP-2025-1156</span></td>
+              <td>Lanxess GmbH</td>
+              <td>NR — 1.2%</td>
+              <td style="font-family:var(--mono);font-size:12px;color:var(--text2)">En cours</td>
+              <td><span class="badge badge-blue">En cours</span></td>
+            </tr>
+            <tr>
+              <td><span class="batch-id">MP-2025-1155</span></td>
+              <td>Lanxess GmbH</td>
+              <td>NR — 1.1%</td>
+              <td style="font-family:var(--mono);font-size:12px;color:var(--text2)">24/06 08:30</td>
+              <td><span class="badge badge-green">Utilisé</span></td>
+            </tr>
+            <tr>
+              <td><span class="batch-id">MP-2025-1154</span></td>
+              <td>Arlanxeo</td>
+              <td>CB N330 — 0.9%</td>
+              <td style="font-family:var(--mono);font-size:12px;color:var(--text2)">23/06 14:15</td>
+              <td><span class="badge badge-green">Utilisé</span></td>
+            </tr>
+            <tr>
+              <td><span class="batch-id">MP-2025-1153</span></td>
+              <td>Kumho</td>
+              <td>SBR — 3.8%</td>
+              <td style="font-family:var(--mono);font-size:12px;color:var(--text2)">23/06 09:00</td>
+              <td><span class="badge badge-red">Écarté</span></td>
+            </tr>
+            <tr>
+              <td><span class="batch-id">MP-2025-1152</span></td>
+              <td>Synthomer</td>
+              <td>EPDM — 0.7%</td>
+              <td style="font-family:var(--mono);font-size:12px;color:var(--text2)">22/06 16:45</td>
+              <td><span class="badge badge-green">Utilisé</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stocks -->
+  <div class="card" style="margin-top:20px;">
+    <div class="card-header"><span class="card-title">Stock MP — Alertes seuil</span></div>
+    <div class="card-body">
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:20px;">
+        <div>
+          <div class="section-title">Caoutchoucs</div>
+          <div class="stock-row"><span class="stock-name">NR Grade 1</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:72%;background:var(--green);"></div></div><span class="stock-qty" style="color:var(--green)">720kg</span></div>
+          <div class="stock-row"><span class="stock-name">SBR 1502</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:28%;background:var(--orange);"></div></div><span class="stock-qty" style="color:var(--orange)">280kg ⚠</span></div>
+          <div class="stock-row"><span class="stock-name">EPDM 3092</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:55%;background:var(--green);"></div></div><span class="stock-qty" style="color:var(--green)">550kg</span></div>
+        </div>
+        <div>
+          <div class="section-title">Charges & Plastifiants</div>
+          <div class="stock-row"><span class="stock-name">Noir de carbone N330</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:90%;background:var(--green);"></div></div><span class="stock-qty" style="color:var(--green)">900kg</span></div>
+          <div class="stock-row"><span class="stock-name">Silice HD Si69</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:12%;background:var(--red);"></div></div><span class="stock-qty" style="color:var(--red)">120kg !</span></div>
+          <div class="stock-row"><span class="stock-name">Huile naphténique</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:60%;background:var(--green);"></div></div><span class="stock-qty" style="color:var(--green)">600L</span></div>
+        </div>
+        <div>
+          <div class="section-title">Agents vulcanisation</div>
+          <div class="stock-row"><span class="stock-name">Soufre micronisé</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:45%;background:var(--green);"></div></div><span class="stock-qty" style="color:var(--green)">450kg</span></div>
+          <div class="stock-row"><span class="stock-name">CBS (accélérateur)</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:33%;background:var(--orange);"></div></div><span class="stock-qty" style="color:var(--orange)">33kg ⚠</span></div>
+          <div class="stock-row"><span class="stock-name">Oxyde de zinc</span><div class="stock-bar-wrap"><div class="stock-bar" style="width:80%;background:var(--green);"></div></div><span class="stock-qty" style="color:var(--green)">800kg</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- =================== TAB 2 : MELANGE =================== -->
+<div class="tab-panel" id="tab-1">
+  <div class="alarm-banner critical" style="margin-bottom:20px;">
+    <span class="alarm-dot"></span>
+    <div class="alarm-text"><strong>Alarme active — Couple moteur :</strong> Malaxeur B-02 — Couple 87 Nm (seuil : 80 Nm). Risque surchauffe mélangeur.</div>
+    <span class="alarm-time">17:19:32</span>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Paramètres process — Malaxeur B-02</span>
+        <span class="badge badge-orange">● En cours</span>
+      </div>
+      <div class="card-body">
+        <div class="param-row">
+          <span class="param-name">Température interne</span>
+          <div class="param-bar"><div class="param-fill" style="width:75%;background:var(--orange);"></div></div>
+          <span class="param-value" style="color:var(--orange)">112°C</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">/ 120°C</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Couple moteur</span>
+          <div class="param-bar"><div class="param-fill" style="width:109%;background:var(--red);"></div></div>
+          <span class="param-value" style="color:var(--red)">87 Nm ⚠</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">/ 80 Nm</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Vitesse rotors</span>
+          <div class="param-bar"><div class="param-fill" style="width:60%;background:var(--green);"></div></div>
+          <span class="param-value" style="color:var(--green)">60 rpm</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">/ 100 rpm</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Pression piston</span>
+          <div class="param-bar"><div class="param-fill" style="width:80%;background:var(--green);"></div></div>
+          <span class="param-value" style="color:var(--green)">4.0 MPa</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">/ 5 MPa</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Temps mélange écoulé</span>
+          <div class="param-bar"><div class="param-fill" style="width:58%;background:var(--blue);"></div></div>
+          <span class="param-value" style="color:var(--blue)" id="melange-timer">7:02</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">/ 12:00</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Énergie spécifique</span>
+          <div class="param-bar"><div class="param-fill" style="width:52%;background:var(--cyan);"></div></div>
+          <span class="param-value" style="color:var(--cyan)">145 kJ/kg</span>
+          <span style="font-size:11px;color:var(--text3);margin-left:8px;">/ 280 kJ/kg</span>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-danger">⏸ Pause mélangeur</button>
+          <button class="btn btn-secondary">✓ Valider & Éjecter</button>
+          <button class="btn btn-save" onclick="saveMelange()">💾 Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Formulation — BT-2025-0847</span></div>
+      <div class="card-body" style="padding:0;">
+        <table class="data-table">
+          <thead>
+            <tr><th>Composant</th><th>Théorique</th><th>Pesée réelle</th><th>Écart</th><th>OK</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>NR Grade 1</td><td>100.0 pce</td><td style="font-family:var(--mono)">100.2 pce</td><td style="color:var(--green)">+0.2%</td><td><span class="badge badge-green">✓</span></td></tr>
+            <tr><td>N330 (noir)</td><td>50.0 pce</td><td style="font-family:var(--mono)">49.8 pce</td><td style="color:var(--green)">-0.4%</td><td><span class="badge badge-green">✓</span></td></tr>
+            <tr><td>Huile naphténique</td><td>10.0 pce</td><td style="font-family:var(--mono)">10.1 pce</td><td style="color:var(--green)">+1.0%</td><td><span class="badge badge-green">✓</span></td></tr>
+            <tr><td>Oxyde de zinc</td><td>5.0 pce</td><td style="font-family:var(--mono)">5.0 pce</td><td style="color:var(--green)">0.0%</td><td><span class="badge badge-green">✓</span></td></tr>
+            <tr><td>Acide stéarique</td><td>2.0 pce</td><td style="font-family:var(--mono)">2.0 pce</td><td style="color:var(--green)">0.0%</td><td><span class="badge badge-green">✓</span></td></tr>
+            <tr><td>Soufre</td><td>2.5 pce</td><td style="font-family:var(--mono)">2.8 pce</td><td style="color:var(--orange)">+12.0% ⚠</td><td><span class="badge badge-orange">⚠</span></td></tr>
+            <tr><td>CBS</td><td>1.5 pce</td><td style="font-family:var(--mono)">1.5 pce</td><td style="color:var(--green)">0.0%</td><td><span class="badge badge-green">✓</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <div class="card-header"><span class="card-title">Courbe couple — Temps réel</span></div>
+    <div class="card-body">
+      <div class="chart-wrap"><canvas id="coupleChart" role="img" aria-label="Évolution du couple moteur dans le temps">Couple moteur en temps réel.</canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- =================== TAB 3 : LABO / QC =================== -->
+<div class="tab-panel" id="tab-2">
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Saisie mesures rhéologiques</span><span class="badge badge-orange">3 en attente</span></div>
+      <div class="card-body">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:4px;">
+          <div class="form-group">
+            <label class="form-label">Batch analysé</label>
+            <input class="form-input" value="BT-2025-0844" id="qc-batch">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Couleur mélange</label>
+            <select class="form-select" id="couleur-melange" onchange="onCouleurChange()">
+              <option value="">— Sélectionner —</option>
+              <option value="SMC005">Marron waders 140°C</option>
+              <option value="SMC006">Bleu marine 140°C</option>
+              <option value="SMC007">Marron st hubert 110°C</option>
+              <option value="SMC148">Marron foncé 140°C</option>
+              <option value="SMC030">Marron foncé 110°C</option>
+              <option value="SMC151">Vert chameau</option>
+              <option value="SMC051">Kevlar 140°C</option>
+              <option value="SMC052">Gris bleu 140°C</option>
+              <option value="SMC006b">Kevlar caramel</option>
+              <option value="SMC002">Noir 110°C</option>
+              <option value="SMC022">Noir 140°C</option>
+              <option value="SMC151b">Cherry 140°C</option>
+              <option value="SMC001">Vert vierzon 140°C</option>
+              <option value="SMC001b">Vert vierzon 110°C</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:8px;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--radius);padding:8px 14px;flex:1;">
+            <span style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:0.6px;">Code SMC :</span>
+            <span id="smc-code-display" style="font-family:var(--mono);font-size:15px;font-weight:500;color:var(--cyan);">—</span>
+          </div>
+          <div id="smc-color-swatch" style="width:36px;height:36px;border-radius:var(--radius);border:1px solid var(--border2);background:var(--bg3);flex-shrink:0;transition:background .3s;"></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="form-group">
+            <label class="form-label">ODR — Couple min ML (dN·m)</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" value="1.8" step="0.01" id="mh-val" oninput="liveCheck()">
+              <span class="unit-badge" id="mh-unit">dN·m</span>
+            </div>
+            <div id="mh-limits" style="font-size:10px;color:var(--text3);margin-top:3px;"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">ODR — Couple max MH (dN·m)</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" value="18.2" step="0.01" id="ml-val" oninput="liveCheck()">
+              <span class="unit-badge" id="ml-unit">dN·m</span>
+            </div>
+            <div id="ml-limits" style="font-size:10px;color:var(--text3);margin-top:3px;"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Ts2 — Temps de grillage (min)</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" value="14.5" step="0.01" id="ts2-val" oninput="liveCheck()">
+              <span class="unit-badge">min</span>
+            </div>
+            <div id="ts2-limits" style="font-size:10px;color:var(--text3);margin-top:3px;"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">T50 (min)</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" value="1.9" step="0.01" id="t50-val" oninput="liveCheck()">
+              <span class="unit-badge">min</span>
+            </div>
+            <div id="t50-limits" style="font-size:10px;color:var(--text3);margin-top:3px;"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">T90 vulcanisation (min)</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" value="12.8" step="0.01" id="t90-val" oninput="liveCheck()">
+              <span class="unit-badge">min</span>
+            </div>
+            <div id="t90-limits" style="font-size:10px;color:var(--text3);margin-top:3px;"></div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mooney ML(1+4) 100°C</label>
+            <div class="form-input-unit">
+              <input class="form-input" type="number" value="52" id="mooney-val" oninput="updateMooneyPreview();liveCheck()">
+              <span class="unit-badge">MU</span>
+            </div>
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="calculerConformite()" style="width:100%;justify-content:center;">⟩ Calculer conformité</button>
+        <button class="btn btn-save" onclick="saveLaboQC()" style="width:100%;justify-content:center;margin-top:8px;">💾 Enregistrer résultats QC</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Résultat analyse</span><span id="global-badge" class="badge badge-gray">En attente</span></div>
+      <div class="card-body">
+        <div id="decision-box" style="padding:18px;border-radius:10px;border:2px solid var(--border2);text-align:center;margin-bottom:16px;transition:all .4s;">
+          <div style="font-size:22px;font-weight:600;margin-bottom:4px;" id="decision-text" style="color:var(--text2)">Sélectionner un code SMC</div>
+          <div style="font-size:13px;margin-top:4px;" id="decision-detail" style="color:var(--text3)">Puis cliquer sur Calculer conformité</div>
+        </div>
+
+        <div class="section-title">Détail conformité par paramètre</div>
+        <div id="params-result">
+          <div class="param-row">
+            <span class="param-name" style="min-width:60px;">ML</span>
+            <div class="param-bar"><div class="param-fill" id="bar-ml" style="width:0%;background:var(--text3);"></div></div>
+            <span id="val-ml" class="param-value" style="min-width:60px;text-align:right;color:var(--text2)">—</span>
+            <span id="badge-ml" class="badge badge-gray" style="margin-left:8px;min-width:30px;justify-content:center;">?</span>
+          </div>
+          <div class="param-row">
+            <span class="param-name" style="min-width:60px;">MH</span>
+            <div class="param-bar"><div class="param-fill" id="bar-mh" style="width:0%;background:var(--text3);"></div></div>
+            <span id="val-mh" class="param-value" style="min-width:60px;text-align:right;color:var(--text2)">—</span>
+            <span id="badge-mh" class="badge badge-gray" style="margin-left:8px;min-width:30px;justify-content:center;">?</span>
+          </div>
+          <div class="param-row">
+            <span class="param-name" style="min-width:60px;">Ts2</span>
+            <div class="param-bar"><div class="param-fill" id="bar-ts2" style="width:0%;background:var(--text3);"></div></div>
+            <span id="val-ts2" class="param-value" style="min-width:60px;text-align:right;color:var(--text2)">—</span>
+            <span id="badge-ts2" class="badge badge-gray" style="margin-left:8px;min-width:30px;justify-content:center;">?</span>
+          </div>
+          <div class="param-row">
+            <span class="param-name" style="min-width:60px;">T50</span>
+            <div class="param-bar"><div class="param-fill" id="bar-t50" style="width:0%;background:var(--text3);"></div></div>
+            <span id="val-t50" class="param-value" style="min-width:60px;text-align:right;color:var(--text2)">—</span>
+            <span id="badge-t50" class="badge badge-gray" style="margin-left:8px;min-width:30px;justify-content:center;">?</span>
+          </div>
+          <div class="param-row">
+            <span class="param-name" style="min-width:60px;">T90</span>
+            <div class="param-bar"><div class="param-fill" id="bar-t90" style="width:0%;background:var(--text3);"></div></div>
+            <span id="val-t90" class="param-value" style="min-width:60px;text-align:right;color:var(--text2)">—</span>
+            <span id="badge-t90" class="badge badge-gray" style="margin-left:8px;min-width:30px;justify-content:center;">?</span>
+          </div>
+        </div>
+        <div id="specs-summary" style="margin-top:14px;background:var(--bg3);border-radius:var(--radius);padding:12px;font-size:11px;color:var(--text3);font-family:var(--mono);display:none;">
+          <div id="specs-text"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <div class="card-header"><span class="card-title">Tableau de bord QC — Semaine en cours</span></div>
+    <div class="card-body">
+      <div class="chart-wrap-lg"><canvas id="qcChart" role="img" aria-label="Graphique QC Mooney hebdomadaire">Mesures Mooney hebdomadaires.</canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- =================== TAB 4 : RECHAUFFAGE =================== -->
+<div class="tab-panel" id="tab-3">
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Profil thermique — Moulin R-01</span><span class="badge badge-green">Actif</span></div>
+      <div class="card-body">
+        <div class="section-title">Zones de température actuelle</div>
+        <div class="thermal-bar" style="margin-bottom:6px;">
+          <div class="thermal-zone" style="background:#1a3a6a;color:#4a9eff;">Z1<br><strong style="font-size:14px;">68°C</strong></div>
+          <div class="thermal-zone" style="background:#1a4a2a;color:#4adf7f;">Z2<br><strong style="font-size:14px;">72°C</strong></div>
+          <div class="thermal-zone" style="background:#2a3a0a;color:#9adf2f;">Z3<br><strong style="font-size:14px;">75°C</strong></div>
+          <div class="thermal-zone" style="background:#3a2a0a;color:#dfaf2f;">Z4<br><strong style="font-size:14px;">78°C</strong></div>
+          <div class="thermal-zone" style="background:#3a1a0a;color:#ef7f3f;">Z5<br><strong style="font-size:14px;">74°C</strong></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3);margin-bottom:16px;">
+          <span>Entrée matière</span><span>Sortie nappe</span>
+        </div>
+
+        <div class="param-row">
+          <span class="param-name">Temp. cible réchauffage</span>
+          <div class="param-bar"><div class="param-fill" style="width:76%;background:var(--green);"></div></div>
+          <span class="param-value" style="color:var(--green)">75°C</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Écartement cylindres</span>
+          <div class="param-bar"><div class="param-fill" style="width:40%;background:var(--cyan);"></div></div>
+          <span class="param-value" style="color:var(--cyan)">4 mm</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Vitesse nappe</span>
+          <div class="param-bar"><div class="param-fill" style="width:50%;background:var(--blue);"></div></div>
+          <span class="param-value" style="color:var(--blue)">2.5 m/min</span>
+        </div>
+        <div class="param-row">
+          <span class="param-name">Durée réchauffage</span>
+          <div class="param-bar"><div class="param-fill" style="width:55%;background:var(--green);"></div></div>
+          <span class="param-value" style="color:var(--green)">11 min</span>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-primary" onclick="validerRechauffage()">✓ Valider — Prêt calandrage</button>
+          <button class="btn btn-secondary">⟩ Rapport</button>
+          <button class="btn btn-save" onclick="saveRechauffage()">💾 Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Historique réchauffages</span></div>
+      <div class="card-body" style="padding:0;">
+        <table class="data-table">
+          <thead>
+            <tr><th>Batch</th><th>Durée</th><th>Temp. max</th><th>Validation</th><th>Statut</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="batch-id">BT-2025-0847</span></td>
+              <td>11 min</td>
+              <td style="color:var(--green)">78°C</td>
+              <td style="font-family:var(--mono);font-size:11px;color:var(--text2)">En cours</td>
+              <td><span class="badge badge-blue">En cours</span></td>
+            </tr>
+            <tr>
+              <td><span class="batch-id">BT-2025-0846</span></td>
+              <td>12 min</td>
+              <td style="color:var(--green)">76°C</td>
+              <td style="font-family:var(--mono);font-size:11px;color:var(--text2)">K. Mansouri</td>
+              <td><span class="badge badge-green">Validé</span></td>
+            </tr>
+            <tr>
+              <td><span class="batch-id">BT-2025-0845</span></td>
+              <td>10 min</td>
+              <td style="color:var(--orange)">82°C ⚠</td>
+              <td style="font-family:var(--mono);font-size:11px;color:var(--text2)">A. Berrada</td>
+              <td><span class="badge badge-orange">Rectifié</span></td>
+            </tr>
+            <tr>
+              <td><span class="batch-id">BT-2025-0844</span></td>
+              <td>11 min</td>
+              <td style="color:var(--green)">75°C</td>
+              <td style="font-family:var(--mono);font-size:11px;color:var(--text2)">M. Alaoui</td>
+              <td><span class="badge badge-green">Validé</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- =================== TAB 5 : CALANDRAGE =================== -->
+<div class="tab-panel" id="tab-4">
+  <div class="kpi-row">
+    <div class="kpi-card"><div class="kpi-label">Épaisseur moy. (mm)</div><div class="kpi-value" style="color:var(--green)">2.18</div><div class="kpi-delta neutral">Cible : 2.20 ± 0.10</div></div>
+    <div class="kpi-card"><div class="kpi-label">Vitesse calandre</div><div class="kpi-value" style="color:var(--text)">4.2<span style="font-size:14px;font-weight:400;color:var(--text2)">m/min</span></div><div class="kpi-delta neutral">Max : 6 m/min</div></div>
+    <div class="kpi-card"><div class="kpi-label">Longueur produite</div><div class="kpi-value" style="color:var(--cyan)">47<span style="font-size:14px;font-weight:400;color:var(--text2)">m</span></div><div class="kpi-delta neutral">Commande : 120 m</div></div>
+    <div class="kpi-card"><div class="kpi-label">Écarts hors tolérance</div><div class="kpi-value" style="color:var(--green)">2</div><div class="kpi-delta up">↓ -1 vs yesterday</div></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Contrôle épaisseur en ligne</span><span class="badge badge-green">● Mesure active</span></div>
+      <div class="card-body">
+        <div class="section-title">Profil transversal (mm) — Mesure laser</div>
+        <div id="epaisseur-live" style="display:flex;align-items:flex-end;gap:3px;height:80px;margin-bottom:12px;"></div>
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text3);">
+          <span>Bord gauche</span><span>Centre</span><span>Bord droit</span>
+        </div>
+        <div style="margin-top:16px;">
+          <div class="param-row">
+            <span class="param-name">Épaisseur min</span>
+            <span class="param-value" style="color:var(--green)">2.10 mm</span>
+          </div>
+          <div class="param-row">
+            <span class="param-name">Épaisseur max</span>
+            <span class="param-value" style="color:var(--green)">2.26 mm</span>
+          </div>
+          <div class="param-row">
+            <span class="param-name">Écart-type σ</span>
+            <span class="param-value" style="color:var(--cyan)">0.032 mm</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">Association batch ↔ renfort ↔ produit</span></div>
+      <div class="card-body">
+        <div style="background:var(--bg3);border-radius:var(--radius);padding:14px;margin-bottom:12px;font-family:var(--mono);font-size:12px;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span style="color:var(--text2)">Batch caoutchouc</span><span class="batch-id">BT-2025-0847</span></div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span style="color:var(--text2)">Lot MP source</span><span class="batch-id">MP-2025-1156</span></div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span style="color:var(--text2)">Renfort textile</span><span style="color:var(--cyan)">RT-2025-0319</span></div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span style="color:var(--text2)">Calandre utilisée</span><span style="color:var(--text)">CAL-03</span></div>
+          <div style="display:flex;justify-content:space-between;"><span style="color:var(--text2)">Produit fini cible</span><span style="color:var(--orange)">PF-2025-0521</span></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Référence produit fini</label>
+          <input class="form-input" value="Courroie trapézoïdale A-42 — Ref. CT-A42-NR">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Opérateur calandrage</label>
+          <select class="form-select"><option>F. Benchekroun</option><option>M. Alaoui</option></select>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;">
+          <button class="btn btn-primary">✓ Valider association</button>
+          <button class="btn btn-save" onclick="saveCalandrage()">💾 Enregistrer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:20px;">
+    <div class="card-header"><span class="card-title">Tendance épaisseur — Derniers 60m produits</span></div>
+    <div class="card-body">
+      <div class="chart-wrap-lg"><canvas id="calChart" role="img" aria-label="Tendance épaisseur calandrage">Épaisseur sur les 60 derniers mètres produits.</canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- =================== TAB 6 : MONITORING =================== -->
+<div class="tab-panel" id="tab-5">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
+    <div class="card">
+      <div class="card-header"><span class="card-title">Andon digital — État ligne</span></div>
+      <div class="card-body">
+        <div class="andon-grid">
+          <div class="andon-cell ok"><div class="andon-label">Prémix</div><div class="andon-status">RUN</div></div>
+          <div class="andon-cell stop"><div class="andon-label">Malaxeur B-02</div><div class="andon-status">ALARM</div></div>
+          <div class="andon-cell ok"><div class="andon-label">Labo QC</div><div class="andon-status">OK</div></div>
+          <div class="andon-cell ok"><div class="andon-label">Réchauffage</div><div class="andon-status">RUN</div></div>
+          <div class="andon-cell warn"><div class="andon-label">Calandre C-03</div><div class="andon-status">SLOW</div></div>
+          <div class="andon-cell ok"><div class="andon-label">Bobinage</div><div class="andon-status">RUN</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><span class="card-title">OEE — Poste journalier</span></div>
+      <div class="card-body">
+        <div class="oee-container">
+          <div class="oee-ring">
+            <svg width="120" height="120" viewBox="0 0 120 120">
+              <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(100,160,255,0.1)" stroke-width="10"/>
+              <circle cx="60" cy="60" r="50" fill="none" stroke="#22c55e" stroke-width="10" stroke-dasharray="251.2 314" stroke-linecap="round"/>
+            </svg>
+            <div class="oee-text"><div class="oee-percent">79.8%</div><div class="oee-sub">OEE</div></div>
+          </div>
+          <div style="flex:1;">
+            <div class="param-row"><span class="param-name">Disponibilité</span><div class="param-bar"><div class="param-fill" style="width:88%;background:var(--green);"></div></div><span class="param-value" style="color:var(--green)">88%</span></div>
+            <div class="param-row"><span class="param-name">Performance</span><div class="param-bar"><div class="param-fill" style="width:92%;background:var(--green);"></div></div><span class="param-value" style="color:var(--green)">92%</span></div>
+            <div class="param-row"><span class="param-name">Qualité</span><div class="param-bar"><div class="param-fill" style="width:98%;background:var(--green);"></div></div><span class="param-value" style="color:var(--green)">98%</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:20px;">
+    <div class="card-header"><span class="card-title">Alarmes actives</span><span class="badge badge-red">2 actives</span></div>
+    <div class="card-body">
+      <div class="alarm-banner critical">
+        <span class="alarm-dot"></span>
+        <div class="alarm-text"><strong>[ALM-047]</strong> Couple moteur hors limite — Malaxeur B-02 (87 Nm > 80 Nm)</div>
+        <span class="alarm-time">17:19:32</span>
+        <button class="btn btn-secondary" style="margin-left:12px;padding:4px 10px;font-size:12px;">Acquitter</button>
+      </div>
+      <div class="alarm-banner warning">
+        <span class="alarm-dot"></span>
+        <div class="alarm-text"><strong>[ALM-031]</strong> Stock Silice HD Si69 bas — 120 kg restants (seuil : 150 kg)</div>
+        <span class="alarm-time">16:45:10</span>
+        <button class="btn btn-secondary" style="margin-left:12px;padding:4px 10px;font-size:12px;">Acquitter</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><span class="card-title">Production journalière — Batches</span></div>
+    <div class="card-body">
+      <div class="chart-wrap-lg"><canvas id="oeeChart" role="img" aria-label="Production journalière">Nombre de batches par heure.</canvas></div>
+    </div>
+  </div>
+
+  <!-- DONNÉES ENREGISTRÉES — Monitoring dynamique NOTE 2 -->
+  <div class="card" style="margin-top:20px;">
+    <div class="card-header">
+      <span class="card-title">📋 Toutes les données enregistrées</span>
+      <span id="monitoring-count" class="badge badge-gray">0 enregistrement(s)</span>
+    </div>
+    <!-- NOTE 1 : mini-tabs par processus -->
+    <div id="mon-proc-tabs" style="display:flex;gap:0;border-bottom:1px solid var(--border);overflow-x:auto;padding:0 20px;background:var(--bg3);">
+      <button class="mon-ptab active" onclick="switchMonTab('all',this)">🗂 Tous</button>
+      <button class="mon-ptab" onclick="switchMonTab('reception',this)">📦 Prémix</button>
+      <button class="mon-ptab" onclick="switchMonTab('melange',this)">⚙ Mélange</button>
+      <button class="mon-ptab" onclick="switchMonTab('laboQC',this)">🔬 Labo QC</button>
+      <button class="mon-ptab" onclick="switchMonTab('rechauffage',this)">🌡 Réchauffage</button>
+      <button class="mon-ptab" onclick="switchMonTab('calandrage',this)">📏 Calandrage</button>
+      <button class="mon-ptab" onclick="switchMonTab('capa',this)">⚠ CAPA</button>
+    </div>
+    <div id="monitoring-live" style="padding:0;">
+      <div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">Aucune donnée enregistrée. Utilisez le bouton 💾 dans chaque onglet process.</div>
+    </div>
+  </div>
+</div>
+
+<!-- =================== TAB 7 : TRACABILITE =================== -->
+<div class="tab-panel" id="tab-6">
+
+  <!-- Search bar -->
+  <div class="card" style="margin-bottom:20px;">
+    <div class="card-body" style="padding:14px 20px;">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <span style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px;white-space:nowrap;">N° Lot / Batch</span>
+        <input class="form-input" value="" style="flex:1;min-width:160px;max-width:280px;" id="trace-search" placeholder="ex: BT-2025-0847">
+        <button class="btn btn-primary" onclick="lancerTrace()">⟩ Tracer</button>
+        <button class="btn btn-secondary" style="font-size:12px;" onclick="setTrace('MP-2025-1155')">⬆ Montante</button>
+        <button class="btn btn-secondary" style="font-size:12px;" onclick="setTrace('PF-2025-0521')">⬇ Descendante</button>
+        <span id="trace-count" class="badge badge-gray" style="margin-left:auto;">0 entrée(s)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTE 1 + NOTE 2 : side-by-side layout -->
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start;">
+
+    <!-- LEFT: NOTE 1 — données par processus avec mini-tabs -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">💾 Données par processus</span>
+        <span style="font-size:10px;color:var(--text3);">Cliquez sur un processus</span>
+      </div>
+      <!-- mini process tabs -->
+      <div style="display:flex;gap:0;border-bottom:1px solid var(--border);overflow-x:auto;background:var(--bg3);">
+        <button class="proc-tab active" onclick="switchProcTab('reception',this)">📦 Prémix</button>
+        <button class="proc-tab" onclick="switchProcTab('melange',this)">⚙ Mélange</button>
+        <button class="proc-tab" onclick="switchProcTab('laboQC',this)">🔬 Labo</button>
+        <button class="proc-tab" onclick="switchProcTab('rechauffage',this)">🌡 Réchauf.</button>
+        <button class="proc-tab" onclick="switchProcTab('calandrage',this)">📏 Calandrage</button>
+        <button class="proc-tab" onclick="switchProcTab('capa',this)">⚠ CAPA</button>
+      </div>
+      <div id="proc-tab-content" style="padding:0;max-height:480px;overflow-y:auto;">
+        <div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">Sélectionnez un processus</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: NOTE 2 — tableau global toutes données -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">📊 Tableau global — Toutes étapes</span>
+        <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px;" onclick="exportCSV()">⬇ CSV</button>
+      </div>
+      <div id="global-table-wrap" style="padding:0;max-height:480px;overflow:auto;">
+        <div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">Aucune donnée enregistrée.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTE 3 — Tableau par N° lot : toutes étapes regroupées -->
+  <div class="card" style="margin-top:20px;">
+    <div class="card-header">
+      <span class="card-title">🔗 Suivi complet par N° Lot — Toutes étapes liées</span>
+      <span id="lot-unified-count" class="badge badge-gray">0 lot(s)</span>
+    </div>
+    <div id="lot-unified-wrap" style="padding:0;">
+      <div style="padding:24px;text-align:center;color:var(--text3);font-size:13px;">Enregistrez au moins une étape avec 💾 pour voir le tableau unifié par lot.</div>
+    </div>
+  </div>
+
+</div>
+<div class="tab-panel" id="tab-7">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+    <div class="kpi-row" style="flex:1;margin-bottom:0;">
+      <div class="kpi-card"><div class="kpi-label">NC ouvertes</div><div class="kpi-value" style="color:var(--red)">3</div></div>
+      <div class="kpi-card"><div class="kpi-label">CAPA en cours</div><div class="kpi-value" style="color:var(--orange)">5</div></div>
+      <div class="kpi-card"><div class="kpi-label">Clôturées (mois)</div><div class="kpi-value" style="color:var(--green)">12</div></div>
+      <div class="kpi-card"><div class="kpi-label">Efficacité CAPA</div><div class="kpi-value" style="color:var(--green)">91%</div></div>
+    </div>
+    <button class="btn btn-primary" style="margin-left:20px;white-space:nowrap;">+ Nouvelle NC</button>
+    <button class="btn btn-save" style="margin-left:8px;white-space:nowrap;" onclick="saveCapa()">💾 Enregistrer NC</button>
+  </div>
+
+  <div class="capa-card">
+    <div class="capa-header">
+      <div>
+        <div class="capa-id">NC-2025-031 · Ouvert le 23/06/2025 · Batch : BT-2025-0831</div>
+        <div style="font-size:14px;font-weight:500;color:var(--text);margin-top:4px;">Mooney hors spécification — Valeur 72 MU (max 65 MU)</div>
+      </div>
+      <span class="badge badge-orange">En cours</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:13px;">
+      <div><span style="color:var(--text2);">Cause racine :</span> <span>Surdosage soufre (+12%) — Erreur pesée opérateur</span></div>
+      <div><span style="color:var(--text2);">Responsable :</span> <span>A. Berrada (Chef équipe)</span></div>
+      <div><span style="color:var(--text2);">Action corrective :</span> <span>Recalibration balance + formation opérateur</span></div>
+      <div><span style="color:var(--text2);">Échéance :</span> <span style="color:var(--orange);">30/06/2025</span></div>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width:65%;background:var(--orange);"></div></div>
+    <div style="font-size:11px;color:var(--text3);margin-top:4px;">Avancement : 65% — 2 actions réalisées sur 3</div>
+  </div>
+
+  <div class="capa-card">
+    <div class="capa-header">
+      <div>
+        <div class="capa-id">NC-2025-028 · Ouvert le 19/06/2025 · Lot : MP-2025-1153</div>
+        <div style="font-size:14px;font-weight:500;color:var(--text);margin-top:4px;">Humidité MP hors limite — SBR 3.8% (max 2.5%)</div>
+      </div>
+      <span class="badge badge-red">Non-conforme</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:13px;">
+      <div><span style="color:var(--text2);">Cause racine :</span> <span>Stockage inadéquat fournisseur — Lot refusé</span></div>
+      <div><span style="color:var(--text2);">Responsable :</span> <span>M. Alaoui (QHSE)</span></div>
+      <div><span style="color:var(--text2);">Action corrective :</span> <span>Retour fournisseur + revue cahier des charges</span></div>
+      <div><span style="color:var(--text2);">Échéance :</span> <span style="color:var(--red);">25/06/2025 — Retard</span></div>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width:30%;background:var(--red);"></div></div>
+    <div style="font-size:11px;color:var(--text3);margin-top:4px;">Avancement : 30% — En attente retour fournisseur</div>
+  </div>
+
+  <div class="capa-card" style="border-color:rgba(34,197,94,.2);">
+    <div class="capa-header">
+      <div>
+        <div class="capa-id">NC-2025-022 · Clôturé le 20/06/2025 · Batch : BT-2025-0819</div>
+        <div style="font-size:14px;font-weight:500;color:var(--text);margin-top:4px;">Épaisseur hors tolérance — Zone bord gauche 2.45 mm (max 2.30)</div>
+      </div>
+      <span class="badge badge-green">Clôturé</span>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:13px;">
+      <div><span style="color:var(--text2);">Cause racine :</span> <span>Déréglage cylindre calandre C-02</span></div>
+      <div><span style="color:var(--text2);">Responsable :</span> <span>F. Benchekroun (Maintenance)</span></div>
+      <div><span style="color:var(--text2);">Action corrective :</span> <span>Réétalonnage complet + procédure vérification quotidienne</span></div>
+      <div><span style="color:var(--text2);">Validation QHSE :</span> <span style="color:var(--green);">M. Alaoui ✓ 20/06</span></div>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width:100%;background:var(--green);"></div></div>
+    <div style="font-size:11px;color:var(--text3);margin-top:4px;">Efficacité vérifiée — 0 récurrence sur 8 batches suivants</div>
+  </div>
+</div>
+
+<!-- =================== TAB 9 : ADMINISTRATION (admin only) =================== -->
+<div class="tab-panel" id="tab-8">
+  <div style="display:flex;align-items:center;gap:14px;margin-bottom:24px;padding:14px 20px;background:var(--bg2);border:1px solid rgba(239,68,68,0.2);border-radius:10px;">
+    <span style="font-size:22px;">⚙</span>
+    <div>
+      <div style="font-size:15px;font-weight:600;color:#e8f0ff;">Espace Administration — Accès Restreint</div>
+      <div style="font-size:12px;color:var(--text3);">Fiches de contrôle · Suivi de réception · Réclamations fournisseurs</div>
+    </div>
+    <span class="badge badge-red" style="margin-left:auto;">⚠ Admin uniquement</span>
+  </div>
+
+  <!-- ── SECTION 1 : FICHES DE CONTRÔLE ─────────────────────────────── -->
+  <div class="card" style="margin-bottom:24px;">
+    <div class="card-header">
+      <span class="card-title">📋 Fiches de Contrôle à la Réception — Génération & Impression</span>
+      <span class="badge badge-blue">13 fiches disponibles</span>
+    </div>
+    <div class="card-body">
+      <div style="font-size:12px;color:var(--text3);margin-bottom:16px;">Sélectionnez une ou plusieurs fiches à générer. Chaque fiche s'ouvre dans un nouvel onglet prête à l'impression.</div>
+
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px;">
+
+        <!-- Fiche Générale -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('generale')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">📄</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Générale MP</div>
+          <div style="font-size:11px;color:var(--text3);">QU-10-D · Contrôle générique</div>
+          <div style="margin-top:8px;"><span class="badge badge-gray">Universelle</span></div>
+        </div>
+
+        <!-- Boîtes -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('boites')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">📦</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Boîtes</div>
+          <div style="font-size:11px;color:var(--text3);">CQR_FS_005 · Réception boîtes</div>
+          <div style="margin-top:8px;"><span class="badge badge-blue">Emballage</span></div>
+        </div>
+
+        <!-- Cuir -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('cuir')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🟫</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Cuir</div>
+          <div style="font-size:11px;color:var(--text3);">Réception du cuir</div>
+          <div style="margin-top:8px;"><span class="badge badge-orange">Matière</span></div>
+        </div>
+
+        <!-- Fourrure -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('fourrure')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🧶</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Fourrure</div>
+          <div style="font-size:11px;color:var(--text3);">Réception de la fourrure</div>
+          <div style="margin-top:8px;"><span class="badge badge-orange">Matière</span></div>
+        </div>
+
+        <!-- Caoutchouc -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('caoutchouc')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">⚫</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Caoutchouc</div>
+          <div style="font-size:11px;color:var(--text3);">SMQ_QC_001 · Réception caoutchouc</div>
+          <div style="margin-top:8px;"><span class="badge badge-green">Matière première</span></div>
+        </div>
+
+        <!-- Hangtag -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('hangtag')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🏷</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Hangtag</div>
+          <div style="font-size:11px;color:var(--text3);">CQR_FS_010 · Réception hangtag</div>
+          <div style="margin-top:8px;"><span class="badge badge-blue">Emballage</span></div>
+        </div>
+
+        <!-- Jersey -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('jersey')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🧵</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Jersey</div>
+          <div style="font-size:11px;color:var(--text3);">CQR_FS_004 · Réception jersey</div>
+          <div style="margin-top:8px;"><span class="badge badge-orange">Matière</span></div>
+        </div>
+
+        <!-- Néoprène -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('neoprene')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🔵</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Néoprène</div>
+          <div style="font-size:11px;color:var(--text3);">Réception du néoprène</div>
+          <div style="margin-top:8px;"><span class="badge badge-green">Matière première</span></div>
+        </div>
+
+        <!-- Produits Chimiques -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('chimiques')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🧪</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Produits Chimiques</div>
+          <div style="font-size:11px;color:var(--text3);">CQR_FS_004 · Produits chimiques</div>
+          <div style="margin-top:8px;"><span class="badge badge-red">Chimique</span></div>
+        </div>
+
+        <!-- Semelle -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('semelle')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">👟</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Semelle</div>
+          <div style="font-size:11px;color:var(--text3);">SMQ_QC_001 · Réception semelle</div>
+          <div style="margin-top:8px;"><span class="badge badge-green">Matière première</span></div>
+        </div>
+
+        <!-- Suremballages -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('suremballage')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">📫</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Suremballages</div>
+          <div style="font-size:11px;color:var(--text3);">CQR_FS_011 · Réception carton suremballage</div>
+          <div style="margin-top:8px;"><span class="badge badge-blue">Emballage</span></div>
+        </div>
+
+        <!-- Colle -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('colle')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🫙</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Colle</div>
+          <div style="font-size:11px;color:var(--text3);">CQR_FS_006 · Réception colle</div>
+          <div style="margin-top:8px;"><span class="badge badge-red">Chimique</span></div>
+        </div>
+
+        <!-- Latex -->
+        <div style="background:var(--bg3);border:1px solid var(--border);border-radius:8px;padding:14px;cursor:pointer;transition:all .2s;" onclick="printFiche('latex')" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+          <div style="font-size:18px;margin-bottom:6px;">🥛</div>
+          <div style="font-size:13px;font-weight:500;color:var(--text);margin-bottom:3px;">Fiche Latex</div>
+          <div style="font-size:11px;color:var(--text3);">CQR_FS_005 · Réception latex</div>
+          <div style="margin-top:8px;"><span class="badge badge-red">Chimique</span></div>
+        </div>
+
+      </div>
+
+      <!-- Fiches Suiveuses -->
+      <div style="padding-top:16px;border-top:1px solid var(--border);margin-top:4px;">
+        <div class="section-title">Fiches Suiveuses (Suivi Qualité en Cours de Process)</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+          <div style="background:var(--bg3);border:1px solid rgba(6,182,212,0.3);border-radius:8px;padding:14px;cursor:pointer;flex:1;min-width:200px;transition:all .2s;" onclick="printFiche('suiveuse-colle')" onmouseover="this.style.borderColor='var(--cyan)'" onmouseout="this.style.borderColor='rgba(6,182,212,0.3)'">
+            <div style="font-size:18px;margin-bottom:6px;">📊</div>
+            <div style="font-size:13px;font-weight:500;color:var(--cyan);margin-bottom:3px;">Fiche Suiveuse Colle</div>
+            <div style="font-size:11px;color:var(--text3);">Suivi contrôle qualité colle en process</div>
+          </div>
+          <div style="background:var(--bg3);border:1px solid rgba(6,182,212,0.3);border-radius:8px;padding:14px;cursor:pointer;flex:1;min-width:200px;transition:all .2s;" onclick="printFiche('suiveuse-latex')" onmouseover="this.style.borderColor='var(--cyan)'" onmouseout="this.style.borderColor='rgba(6,182,212,0.3)'">
+            <div style="font-size:18px;margin-bottom:6px;">📊</div>
+            <div style="font-size:13px;font-weight:500;color:var(--cyan);margin-bottom:3px;">Fiche Suiveuse Latex</div>
+            <div style="font-size:11px;color:var(--text3);">Suivi contrôle qualité latex en process</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SECTION 2 : SUIVI DE CONTRÔLE À LA RÉCEPTION ──────────────── -->
+  <div class="card" style="margin-bottom:24px;">
+    <div class="card-header">
+      <span class="card-title">📊 Suivi de Contrôle Qualité à la Réception — 2026</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <input id="admin-filter-fournisseur" type="text" placeholder="Filtrer fournisseur…" class="form-input" style="width:180px;padding:4px 10px;font-size:12px;" oninput="filterAdminTable()">
+        <input id="admin-filter-mp" type="text" placeholder="Filtrer MP…" class="form-input" style="width:160px;padding:4px 10px;font-size:12px;" oninput="filterAdminTable()">
+        <button onclick="exportAdminCSV('reception')" style="padding:5px 12px;background:transparent;border:1px solid var(--border2);color:var(--cyan);border-radius:4px;cursor:pointer;font-size:11px;">⬇ CSV</button>
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+
+      <!-- KPI rapides -->
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:0;border-bottom:1px solid var(--border);">
+        <div style="padding:12px 16px;border-right:1px solid var(--border);text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">Total arrivages</div>
+          <div id="adm-kpi-total" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--text);">—</div>
+        </div>
+        <div style="padding:12px 16px;border-right:1px solid var(--border);text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">Qté NC totale</div>
+          <div id="adm-kpi-nc" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--red);">—</div>
+        </div>
+        <div style="padding:12px 16px;border-right:1px solid var(--border);text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">% NC moyen</div>
+          <div id="adm-kpi-pnc" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--orange);">—</div>
+        </div>
+        <div style="padding:12px 16px;border-right:1px solid var(--border);text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">Réclamations émises</div>
+          <div id="adm-kpi-reclam" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--blue);">—</div>
+        </div>
+        <div style="padding:12px 16px;text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">Fournisseurs concernés</div>
+          <div id="adm-kpi-fournisseurs" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--cyan);">—</div>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table class="data-table" id="admin-reception-table" style="white-space:nowrap;min-width:1100px;">
+          <thead>
+            <tr>
+              <th onclick="sortAdminTable(0)" style="cursor:pointer;">Date ▲</th>
+              <th onclick="sortAdminTable(1)" style="cursor:pointer;">Code M3</th>
+              <th onclick="sortAdminTable(2)" style="cursor:pointer;">MP réceptionnée</th>
+              <th onclick="sortAdminTable(3)" style="cursor:pointer;">Fournisseur</th>
+              <th>N° BL</th>
+              <th>Qté livrée</th>
+              <th>Unité</th>
+              <th>Début contrôle</th>
+              <th>Fin contrôle</th>
+              <th>Qté contrôlée</th>
+              <th>% contrôlé</th>
+              <th onclick="sortAdminTable(11)" style="cursor:pointer;">Qté NC ▲</th>
+              <th onclick="sortAdminTable(12)" style="cursor:pointer;">% NC ▲</th>
+              <th>Date réclamation</th>
+              <th>Réf Réclamation</th>
+              <th>Observation</th>
+            </tr>
+          </thead>
+          <tbody id="admin-reception-tbody">
+            <tr><td colspan="16" style="text-align:center;padding:32px;color:var(--text3);">Chargement des données…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SECTION 3 : SUIVI DES RÉCLAMATIONS FOURNISSEURS ───────────── -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">🚨 Suivi des Réclamations Fournisseurs — 2026</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <select id="admin-filter-statut" class="form-select" style="width:180px;padding:4px 10px;font-size:12px;" onchange="filterClaimsTable()">
+          <option value="">Tous les statuts</option>
+          <option value="Clôturée">Clôturée</option>
+          <option value="Envoyée">Envoyée au fournisseur</option>
+          <option value="En cours">En cours de traitement</option>
+          <option value="En attente">En attente</option>
+        </select>
+        <button onclick="exportAdminCSV('reclamations')" style="padding:5px 12px;background:transparent;border:1px solid var(--border2);color:var(--cyan);border-radius:4px;cursor:pointer;font-size:11px;">⬇ CSV</button>
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+
+      <!-- KPI réclamations -->
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-bottom:1px solid var(--border);">
+        <div style="padding:12px 16px;border-right:1px solid var(--border);text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">Total réclamations</div>
+          <div id="claim-kpi-total" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--text);">—</div>
+        </div>
+        <div style="padding:12px 16px;border-right:1px solid var(--border);text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">Clôturées</div>
+          <div id="claim-kpi-cloturee" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--green);">—</div>
+        </div>
+        <div style="padding:12px 16px;border-right:1px solid var(--border);text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">En cours traitement</div>
+          <div id="claim-kpi-encours" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--orange);">—</div>
+        </div>
+        <div style="padding:12px 16px;text-align:center;">
+          <div style="font-size:11px;color:var(--text3);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px;">En attente réponse</div>
+          <div id="claim-kpi-attente" style="font-size:22px;font-weight:600;font-family:var(--mono);color:var(--red);">—</div>
+        </div>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table class="data-table" id="admin-claims-table" style="white-space:nowrap;min-width:1300px;">
+          <thead>
+            <tr>
+              <th>Date arrivage</th>
+              <th>Fournisseur</th>
+              <th>Code</th>
+              <th>Nature du produit</th>
+              <th>N° Réclamation</th>
+              <th>N° BL</th>
+              <th>Qté reçue</th>
+              <th>Unité</th>
+              <th>Niveau détection</th>
+              <th>Qté contrôlée</th>
+              <th>Qté écartée</th>
+              <th>Défaut</th>
+              <th>Décision qualité</th>
+              <th>Réclamé fournisseur</th>
+              <th>Actions fournisseur</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody id="admin-claims-tbody">
+            <tr><td colspan="16" style="text-align:center;padding:32px;color:var(--text3);">Chargement des données…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div><!-- end content -->
+
+<script>
+// ===== CLOCK =====
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent = now.toLocaleTimeString('fr-FR');
+}
+setInterval(updateClock, 1000);
+
+// ===== TABS =====
+function switchTab(idx) {
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', i===idx));
+  document.querySelectorAll('.tab-panel').forEach((p,i) => p.classList.toggle('active', i===idx));
+  if (idx === 1 && !coupleChartInit) initCoupleChart();
+  if (idx === 2 && !qcChartInit) initQcChart();
+  if (idx === 4 && !calChartInit) initCalChart();
+  if (idx === 5 && !oeeChartInit) initOeeChart();
+  if (idx === 4) drawEpaisseur();
+  if (idx === 8) initAdminTab();
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ESPACE ADMINISTRATION
+// ══════════════════════════════════════════════════════════════════
+
+// ─── Données embarquées (issues des fichiers xlsx uploadés) ───────
+const ADMIN_RECEPTION_DATA = [
+  {date:'01/01/2026',code:'M0196-0019',mp:'SUREMBALLAGE BOTTE',fournisseur:'C.M.C.P',bl:'N° BL 26300038',qte:1980,unite:'U',debut:'07/01/2026',fin:'11/01/2026',qteCtrl:1980,pctCtrl:'100%',qteNC:1980,pctNC:'100%',reclam:'18/01/2026',refReclam:'REC2026-001',obs:'Éclatement extérieur — Tout écarté'},
+  {date:'31/12/2025',code:'M1510-0100',mp:'BORDURE CUIR 24MM X 600MM MA',fournisseur:'maroquineriedebordeaux',bl:'N° BL 01/26',qte:675,unite:'paire',debut:'12/01/2026',fin:'13/01/2026',qteCtrl:675,pctCtrl:'100%',qteNC:11,pctNC:'1.6%',reclam:'',refReclam:'',obs:''},
+  {date:'31/12/2025',code:'M1484-0000',mp:'EMBAUCHOIR CARTON 480GR NEUTR',fournisseur:'FIRST PAPER',bl:'N° BL 206562',qte:25000,unite:'U',debut:'12/01/2026',fin:'12/01/2026',qteCtrl:1400,pctCtrl:'5.6%',qteNC:0,pctNC:'0%',reclam:'',refReclam:'',obs:''},
+  {date:'02/01/2026',code:'',mp:'SEMELLES CA',fournisseur:'CAUCHOS ARNEDO',bl:'N° BL202600004',qte:4432,unite:'paire',debut:'13/01/2026',fin:'26/01/2026',qteCtrl:1675,pctCtrl:'37.8%',qteNC:54,pctNC:'3.2%',reclam:'',refReclam:'REC2026-002',obs:'Casse bavette / Impureté'},
+  {date:'04/01/2026',code:'M0190-7100',mp:'BOITE BOTTE VERT CHAMEAU',fournisseur:'SAICA PACK',bl:'N 9500122858',qte:6880,unite:'U',debut:'17/01/2026',fin:'20/01/2026',qteCtrl:800,pctCtrl:'11.6%',qteNC:18,pctNC:'2.25%',reclam:'',refReclam:'',obs:''},
+  {date:'04/01/2026',code:'M0186-7100',mp:'BOITE BOTTILLON VERT CHAMEAU',fournisseur:'SAICA PACK',bl:'N 9500122859',qte:3780,unite:'U',debut:'18/01/2026',fin:'19/01/2026',qteCtrl:415,pctCtrl:'10.9%',qteNC:10,pctNC:'2.4%',reclam:'',refReclam:'',obs:''},
+  {date:'15/01/2026',code:'M1510-0100',mp:'BORDURE CUIR 24MM X 600MM MA',fournisseur:'maroquineriedebordeaux',bl:'N°BL.01',qte:1500,unite:'UN',debut:'26/01/2026',fin:'26/01/2026',qteCtrl:200,pctCtrl:'13.3%',qteNC:200,pctNC:'100%',reclam:'',refReclam:'',obs:'Lot intégralement NC'},
+  {date:'18/01/2026',code:'M0216-0000',mp:'SCOTCH HAVANE 50X50',fournisseur:'LA GLOBALE MAROCAINE',bl:'N° 20260199',qte:324,unite:'RLX',debut:'25/01/2026',fin:'28/01/2026',qteCtrl:9,pctCtrl:'2.8%',qteNC:0,pctNC:'0%',reclam:'',refReclam:'',obs:''},
+  {date:'17/01/2026',code:'M1510-0100',mp:'BORDURE CUIR 24MM X 600MM MA',fournisseur:'maroquineriedebordeaux',bl:'N° BL. 01',qte:625,unite:'paire',debut:'28/01/2026',fin:'31/01/2026',qteCtrl:625,pctCtrl:'100%',qteNC:165,pctNC:'26.4%',reclam:'',refReclam:'',obs:''},
+  {date:'11/01/2026',code:'M0049-0002',mp:'CUIR JAUNE',fournisseur:'Co.ra.pel.Srl',bl:'N°BL 3CFE2026',qte:888.87,unite:'M',debut:'27/01/2026',fin:'31/01/2026',qteCtrl:888.87,pctCtrl:'100%',qteNC:4.65,pctNC:'0.5%',reclam:'',refReclam:'',obs:''},
+  {date:'17/01/2026',code:'M1430-0247',mp:'SEMELLE MICHELIN NOIR',fournisseur:'SACRE BERTOISE DE CAOUTCHOUC',bl:'N° BL 25-002263',qte:1114,unite:'paire',debut:'31/01/2026',fin:'01/02/2026',qteCtrl:406,pctCtrl:'36.4%',qteNC:6,pctNC:'1.5%',reclam:'',refReclam:'',obs:''},
+  {date:'11/01/2026',code:'M0067-0004',mp:'JERSEY STANDARD ÉCOSSAIS BLEU',fournisseur:'Spintex',bl:'N° BL 5034',qte:924.6,unite:'KG',debut:'25/01/2026',fin:'02/02/2026',qteCtrl:35.6,pctCtrl:'3.8%',qteNC:0,pctNC:'0%',reclam:'',refReclam:'',obs:''},
+  {date:'25/01/2026',code:'M1510-0100',mp:'BORDURE CUIR 24MM X 600MM MA',fournisseur:'maroquineriedebordeaux',bl:'N° BL 01/26',qte:875,unite:'paire',debut:'01/02/2026',fin:'03/02/2026',qteCtrl:875,pctCtrl:'100%',qteNC:163,pctNC:'18.6%',reclam:'',refReclam:'',obs:''},
+  {date:'28/01/2026',code:'M1484-0000',mp:'EMBAUCHOIR CARTON 480GR NEUTR',fournisseur:'FIRST PAPER',bl:'N° de BL : 206692',qte:14000,unite:'UN',debut:'09/02/2026',fin:'11/02/2026',qteCtrl:1000,pctCtrl:'7.1%',qteNC:0,pctNC:'0%',reclam:'',refReclam:'',obs:''},
+  {date:'28/01/2026',code:'M1541-7100',mp:'HANGTAG SABOT HAS01 VERT CHAMEAU',fournisseur:'FIRST PAPER',bl:'N° de BL : 206685',qte:25000,unite:'UN',debut:'14/02/2026',fin:'15/02/2026',qteCtrl:1000,pctCtrl:'4%',qteNC:206,pctNC:'20.6%',reclam:'',refReclam:'',obs:''},
+  {date:'31/01/2026',code:'M0569-0019',mp:'PREMIERE DE MONTAGE S.T.N. BEIGE',fournisseur:'ASM',bl:'N° FAC 2026FAC/63',qte:11360,unite:'paire',debut:'15/02/2026',fin:'16/02/2026',qteCtrl:11360,pctCtrl:'100%',qteNC:560,pctNC:'4.9%',reclam:'',refReclam:'',obs:''},
+  {date:'01/02/2026',code:'M1510-0100',mp:'BORDURE CUIR 24MM X 600MM MA',fournisseur:'maroquineriedebordeaux',bl:'N° BL 02/26',qte:1500,unite:'paire',debut:'16/02/2026',fin:'17/02/2026',qteCtrl:250,pctCtrl:'16.7%',qteNC:125,pctNC:'50%',reclam:'',refReclam:'',obs:''},
+  {date:'05/02/2026',code:'M0196-0019',mp:'SUREMBALLAGE BOTTE',fournisseur:'C.M.C.P',bl:'N° BL 26306826',qte:2090,unite:'UN',debut:'18/02/2026',fin:'21/02/2026',qteCtrl:350,pctCtrl:'16.7%',qteNC:92,pctNC:'26.3%',reclam:'',refReclam:'',obs:''}
+];
+
+const ADMIN_CLAIMS_DATA = [
+  {date:'01/01/2026',fournisseur:'C.M.C.P',code:'M0196-0019',produit:'SUREMBALLAGE BOTTE',refReclam:'REC2026-001',bl:'N° BL 26300038',qteRecue:1980,unite:'U',detection:'Réception — échantillonnage',qteCtrl:1980,qteEcartee:1980,defaut:'Éclatement à l\'extérieur',decision:'Écartement total + réclamation fournisseur',reclameFourn:'OUI',actionsFourn:'Tri au fur et à mesure — remplacement',statut:'Clôturée'},
+  {date:'31/12/2025',fournisseur:'CAUCHOS ARNEDO',code:'M1481-0001-38',produit:'SEMELLE PARIS FEMME BLANC',refReclam:'REC2026-002',bl:'N° BL 202500104',qteRecue:73,unite:'P',detection:'Réception — échantillonnage',qteCtrl:73,qteEcartee:1,defaut:'Casse Bavette',decision:'Écartement quantité NC + réclamation',reclameFourn:'OUI',actionsFourn:'Organiser chantier retour périodique',statut:'En cours de traitement'},
+  {date:'31/12/2025',fournisseur:'CAUCHOS ARNEDO',code:'M1481-0001-38',produit:'SEMELLE PARIS FEMME BLANC',refReclam:'REC2026-002',bl:'N° BL 202500104',qteRecue:73,unite:'P',detection:'Réception — échantillonnage',qteCtrl:73,qteEcartee:1,defaut:'Impureté / Grain',decision:'Écartement quantité NC + réclamation',reclameFourn:'OUI',actionsFourn:'Organiser chantier retour périodique',statut:'En cours de traitement'},
+  {date:'31/12/2025',fournisseur:'CAUCHOS ARNEDO',code:'M1617-0001-39',produit:'SEMELLE MARINE GRIS CLAIR HO',refReclam:'REC2026-002',bl:'N° BL 202500104',qteRecue:60,unite:'P',detection:'Réception — échantillonnage',qteCtrl:28,qteEcartee:1,defaut:'Mauvaise finition semelle',decision:'Écartement quantité NC + réclamation',reclameFourn:'OUI',actionsFourn:'Organiser chantier retour périodique',statut:'En cours de traitement'},
+  {date:'31/12/2025',fournisseur:'CAUCHOS ARNEDO',code:'M0574-0019-42',produit:'SEMELLE GRIP III BEIGE',refReclam:'REC2026-002',bl:'N° BL 202500104',qteRecue:70,unite:'P',detection:'Réception — échantillonnage',qteCtrl:37,qteEcartee:1,defaut:'Cicatrices sur semelle',decision:'Écartement quantité NC + réclamation',reclameFourn:'OUI',actionsFourn:'Organiser chantier retour périodique',statut:'En cours de traitement'},
+  {date:'02/01/2026',fournisseur:'maroquineriedebordeaux',code:'M1510-0100',produit:'BORDURE CUIR 24MM',refReclam:'REC2026-003',bl:'N°BL.01',qteRecue:1500,unite:'UN',detection:'Réception — 100%',qteCtrl:200,qteEcartee:200,defaut:'Défaut qualité — lot intégralement NC',decision:'Écartement total + réclamation',reclameFourn:'OUI',actionsFourn:'En attente réponse fournisseur',statut:'En attente'},
+  {date:'28/01/2026',fournisseur:'FIRST PAPER',code:'M1541-7100',produit:'HANGTAG SABOT HAS01 VERT CHAMEAU',refReclam:'REC2026-004',bl:'N° de BL : 206685',qteRecue:25000,unite:'UN',detection:'Réception — échantillonnage',qteCtrl:1000,qteEcartee:206,defaut:'Non-conformité impression',decision:'Réclamation fournisseur',reclameFourn:'OUI',actionsFourn:'En cours',statut:'En cours de traitement'},
+  {date:'31/01/2026',fournisseur:'ASM',code:'M0569-0019',produit:'PREMIERE DE MONTAGE STN BEIGE',refReclam:'REC2026-005',bl:'N° FAC 2026FAC/63',qteRecue:11360,unite:'paire',detection:'Réception — 100%',qteCtrl:11360,qteEcartee:560,defaut:'Défaut qualité semelle montage',decision:'Écartement + réclamation',reclameFourn:'OUI',actionsFourn:'En attente',statut:'En attente'}
+];
+
+let adminInitialized = false;
+let receptionFiltered = [...ADMIN_RECEPTION_DATA];
+let claimsFiltered = [...ADMIN_CLAIMS_DATA];
+
+function initAdminTab() {
+  if (adminInitialized) return;
+  adminInitialized = true;
+  renderReceptionTable(ADMIN_RECEPTION_DATA);
+  renderClaimsTable(ADMIN_CLAIMS_DATA);
+  computeReceptionKPIs(ADMIN_RECEPTION_DATA);
+  computeClaimsKPIs(ADMIN_CLAIMS_DATA);
+}
+
+// ─── Rendu tableau réception ──────────────────────────────────────
+function renderReceptionTable(data) {
+  const tbody = document.getElementById('admin-reception-tbody');
+  if (!tbody) return;
+  if (!data.length) {
+    tbody.innerHTML = '<tr><td colspan="16" style="text-align:center;padding:24px;color:var(--text3);">Aucun résultat.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.map((r, i) => {
+    const pctNC = parseFloat(r.pctNC) || 0;
+    const ncColor = pctNC >= 20 ? 'color:var(--red)' : pctNC >= 5 ? 'color:var(--orange)' : 'color:var(--green)';
+    const ncBadge = pctNC >= 20 ? 'badge-red' : pctNC >= 5 ? 'badge-orange' : 'badge-green';
+    const bg = i % 2 === 1 ? 'background:rgba(100,160,255,0.03)' : '';
+    return `<tr style="${bg}">
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text2);">${r.date}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--cyan);">${r.code||'—'}</td>
+      <td style="font-size:12px;font-weight:500;">${r.mp}</td>
+      <td style="font-size:12px;">${r.fournisseur}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text3);">${r.bl}</td>
+      <td style="font-family:var(--mono);text-align:right;">${(+r.qte).toLocaleString('fr-FR')}</td>
+      <td style="font-size:11px;color:var(--text2);">${r.unite}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text3);">${r.debut}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text3);">${r.fin}</td>
+      <td style="font-family:var(--mono);text-align:right;">${(+r.qteCtrl).toLocaleString('fr-FR')}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text2);text-align:right;">${r.pctCtrl}</td>
+      <td style="font-family:var(--mono);font-weight:600;text-align:right;${ncColor}">${r.qteNC > 0 ? (+r.qteNC).toLocaleString('fr-FR') : '—'}</td>
+      <td><span class="badge ${ncBadge}" style="font-size:10px;">${r.pctNC}</span></td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text3);">${r.reclam||'—'}</td>
+      <td style="font-family:var(--mono);font-size:11px;">${r.refReclam ? `<span style="color:var(--orange)">${r.refReclam}</span>` : '—'}</td>
+      <td style="font-size:11px;color:var(--text2);max-width:200px;white-space:normal;">${r.obs||''}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ─── Rendu tableau réclamations ───────────────────────────────────
+function renderClaimsTable(data) {
+  const tbody = document.getElementById('admin-claims-tbody');
+  if (!tbody) return;
+  if (!data.length) {
+    tbody.innerHTML = '<tr><td colspan="16" style="text-align:center;padding:24px;color:var(--text3);">Aucun résultat.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.map((r, i) => {
+    const statutMap = {
+      'Clôturée': 'badge-green', 'Envoyée au fournisseur': 'badge-blue',
+      'En cours de traitement': 'badge-orange', 'En attente': 'badge-red'
+    };
+    const sc = statutMap[r.statut] || 'badge-gray';
+    const bg = i % 2 === 1 ? 'background:rgba(100,160,255,0.03)' : '';
+    return `<tr style="${bg}">
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text2);">${r.date}</td>
+      <td style="font-size:12px;font-weight:500;">${r.fournisseur}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--cyan);">${r.code}</td>
+      <td style="font-size:12px;">${r.produit}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--orange);font-weight:600;">${r.refReclam}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--text3);">${r.bl}</td>
+      <td style="font-family:var(--mono);text-align:right;">${(+r.qteRecue).toLocaleString('fr-FR')}</td>
+      <td style="font-size:11px;color:var(--text2);">${r.unite}</td>
+      <td style="font-size:11px;color:var(--text2);">${r.detection}</td>
+      <td style="font-family:var(--mono);text-align:right;">${r.qteCtrl ? (+r.qteCtrl).toLocaleString('fr-FR') : '—'}</td>
+      <td style="font-family:var(--mono);font-weight:600;color:var(--red);text-align:right;">${(+r.qteEcartee).toLocaleString('fr-FR')}</td>
+      <td style="font-size:12px;color:var(--orange);">${r.defaut}</td>
+      <td style="font-size:11px;color:var(--text2);max-width:160px;white-space:normal;">${r.decision}</td>
+      <td style="text-align:center;">${r.reclameFourn === 'OUI' ? '<span class="badge badge-green">✓ OUI</span>' : '<span class="badge badge-red">NON</span>'}</td>
+      <td style="font-size:11px;color:var(--text3);max-width:160px;white-space:normal;">${r.actionsFourn}</td>
+      <td><span class="badge ${sc}" style="white-space:nowrap;">${r.statut}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+// ─── KPIs réception ───────────────────────────────────────────────
+function computeReceptionKPIs(data) {
+  const totalNC = data.reduce((s,r) => s + (+r.qteNC || 0), 0);
+  const pcts = data.filter(r => +r.qteNC > 0).map(r => parseFloat(r.pctNC) || 0);
+  const avgPctNC = pcts.length ? (pcts.reduce((s,v)=>s+v,0)/pcts.length).toFixed(1)+'%' : '0%';
+  const reclamCount = data.filter(r => r.refReclam).length;
+  const fournisseurs = new Set(data.map(r => r.fournisseur)).size;
+  const set = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = v; };
+  set('adm-kpi-total', data.length);
+  set('adm-kpi-nc', totalNC.toLocaleString('fr-FR'));
+  set('adm-kpi-pnc', avgPctNC);
+  set('adm-kpi-reclam', reclamCount);
+  set('adm-kpi-fournisseurs', fournisseurs);
+}
+
+// ─── KPIs réclamations ────────────────────────────────────────────
+function computeClaimsKPIs(data) {
+  const set = (id, v) => { const el = document.getElementById(id); if(el) el.textContent = v; };
+  set('claim-kpi-total', data.length);
+  set('claim-kpi-cloturee', data.filter(r=>r.statut==='Clôturée').length);
+  set('claim-kpi-encours', data.filter(r=>r.statut==='En cours de traitement').length);
+  set('claim-kpi-attente', data.filter(r=>r.statut==='En attente').length);
+}
+
+// ─── Filtres ──────────────────────────────────────────────────────
+function filterAdminTable() {
+  const filt = (document.getElementById('admin-filter-fournisseur')?.value||'').toLowerCase();
+  const filtMP = (document.getElementById('admin-filter-mp')?.value||'').toLowerCase();
+  receptionFiltered = ADMIN_RECEPTION_DATA.filter(r =>
+    r.fournisseur.toLowerCase().includes(filt) &&
+    r.mp.toLowerCase().includes(filtMP)
+  );
+  renderReceptionTable(receptionFiltered);
+  computeReceptionKPIs(receptionFiltered);
+}
+
+function filterClaimsTable() {
+  const st = (document.getElementById('admin-filter-statut')?.value||'').toLowerCase();
+  claimsFiltered = ADMIN_CLAIMS_DATA.filter(r =>
+    !st || r.statut.toLowerCase().includes(st)
+  );
+  renderClaimsTable(claimsFiltered);
+  computeClaimsKPIs(claimsFiltered);
+}
+
+// ─── Tri tableau réception ────────────────────────────────────────
+let _sortDir = {};
+function sortAdminTable(col) {
+  const keys = ['date','code','mp','fournisseur','bl','qte','unite','debut','fin','qteCtrl','pctCtrl','qteNC','pctNC','reclam','refReclam','obs'];
+  const key = keys[col];
+  _sortDir[col] = !_sortDir[col];
+  const sorted = [...receptionFiltered].sort((a,b) => {
+    const va = isNaN(+a[key]) ? a[key] : +a[key];
+    const vb = isNaN(+b[key]) ? b[key] : +b[key];
+    return _sortDir[col] ? (va > vb ? 1 : -1) : (va < vb ? 1 : -1);
+  });
+  renderReceptionTable(sorted);
+}
+
+// ─── Export CSV ───────────────────────────────────────────────────
+function exportAdminCSV(type) {
+  let rows, headers;
+  if (type === 'reception') {
+    headers = ['Date','Code M3','MP','Fournisseur','N°BL','Qté livrée','Unité','Début','Fin','Qté contrôlée','% contrôlé','Qté NC','% NC','Date réclamation','Réf Réclamation','Observation'];
+    rows = receptionFiltered.map(r => [r.date,r.code,r.mp,r.fournisseur,r.bl,r.qte,r.unite,r.debut,r.fin,r.qteCtrl,r.pctCtrl,r.qteNC,r.pctNC,r.reclam,r.refReclam,r.obs]);
+  } else {
+    headers = ['Date','Fournisseur','Code','Produit','N° Réclamation','N°BL','Qté reçue','Unité','Détection','Qté contrôlée','Qté écartée','Défaut','Décision','Réclamé','Actions','Statut'];
+    rows = claimsFiltered.map(r => [r.date,r.fournisseur,r.code,r.produit,r.refReclam,r.bl,r.qteRecue,r.unite,r.detection,r.qteCtrl,r.qteEcartee,r.defaut,r.decision,r.reclameFourn,r.actionsFourn,r.statut]);
+  }
+  const csv = [headers, ...rows].map(r => r.map(v => `"${String(v||'').replace(/"/g,'""')}"`).join(';')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8'}));
+  a.download = `SCZ_${type}_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+
+// ─── Génération des fiches de contrôle à l'impression ─────────────
+function printFiche(type) {
+  const d = new Date().toLocaleDateString('fr-FR');
+  const configs = {
+    generale: { title:'Fiche Contrôle Réception Générale MP', code:'QU-10-D', fields:[
+      {label:'Date d\'arrivage'},{label:'Désignation de la marchandise contrôlée'},{label:'Fournisseur'},
+      {label:'Echantillonnage'},{label:'Date de début de contrôle'},{label:'Date de fin de contrôle'}
+    ], extra:'generale'},
+    boites: { title:'Fiche de Contrôle à la Réception des Boîtes', code:'CQR_FS_005', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'Boîte'},{label:'Quantité livrée'},
+      {label:'Date de contrôle'},{label:'Contrôleur'}
+    ], extra:'boites'},
+    cuir: { title:'Fiche de Contrôle à la Réception du Cuir', code:'COQ_FS_CU', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'N° COA'},{label:'Contrôleur'},{label:'Date de contrôle'}
+    ], criteres:['Plis','Trous / déchirures','Peluches','Stries / marques','Intégrité / Couleur','Surface en m² (> 4,5 m²)','Épaisseur (1,4 – 1,7 mm)','Température de cuisson','Absorption Latex'], extra:'cuir'},
+    fourrure: { title:'Fiche de Contrôle à la Réception de la Fourrure', code:'COQ_Fs_03a', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'N° COA'},{label:'N° Lot'},{label:'Contrôleur'},{label:'Date de contrôle'}
+    ], criteres:['Couleur (Blanc)','Aspect visuel de la laine','Saleté','Intégrité','Tissage','Largeur (147–153 cm)','Poids (611,5–588,5 g/m²)','Cuisson','Absorption Latex'], extra:'fourrure'},
+    caoutchouc: { title:'Fiche de Contrôle Qualité à la Réception — Semelles', code:'SMQ_QC_001', fields:[
+      {label:'Fournisseur'},{label:'Date de Réception'},{label:'N°BL'},{label:'N° COA'}
+    ], extra:'caoutchouc'},
+    hangtag: { title:'Fiche de Contrôle à la Réception du Hangtag', code:'CQR_FS_010', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'HANGTAG'},{label:'Quantité livrée'},{label:'Date de contrôle'},{label:'Contrôleur'}
+    ], extra:'hangtag'},
+    jersey: { title:'Fiche de Contrôle à la Réception du Jersey', code:'CQR_FS_004', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'N° COA'},{label:'Contrôleur'},{label:'Date de contrôle'}
+    ], criteres:['Saleté','Impression des carreaux','Tissage','Poids spécifique (300–320 g/m²)','Épaisseur (0,9 mm)','Refrait','Dégorgeage','Température de cuisson','Absorption Latex','Imperméabilité à l\'eau chaude'], extra:'jersey'},
+    neoprene: { title:'Fiche de Contrôle à la Réception du Néoprène', code:'CQR_Fs_002', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'N° COA'},{label:'Contrôleur'},{label:'Date de contrôle'}
+    ], criteres:['Saleté','Déchirures / Trous','Adhérence','Tissage','Surface (2,84–2,66 m²)','Épaisseur Bleu (3,5–3,9 mm)','Épaisseur Orange (5,4–5,7 mm)','Vulcanisation','Absorption Latex','Montage'], extra:'neoprene'},
+    chimiques: { title:'Fiche de Contrôle à la Réception des Produits Chimiques', code:'CQR_FS_008', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'N° Lot'},{label:'Contrôleur'},{label:'Date de contrôle'}
+    ], extra:'chimiques'},
+    semelle: { title:'Fiche de Contrôle Qualité à la Réception — Semelles', code:'SMQ_QC_001', fields:[
+      {label:'Fournisseur / Désignation'},{label:'Date de Réception'},{label:'N°BL'},{label:'N° COA'}
+    ], extra:'semelle'},
+    suremballage: { title:'Fiche de Contrôle à la Réception du Carton de Suremballage', code:'CQR_FS_011', fields:[
+      {label:'Fournisseur'},{label:'Date d\'arrivage'},{label:'N°BL'},{label:'Caisse'},{label:'Quantité livrée'},{label:'Contrôleur'}
+    ], extra:'suremballage'},
+    colle: { title:'Fiche de Contrôle à la Réception de la Colle', code:'CQR_FS_006', extra:'colle',
+      designations:['HEXANE','DISSOLUTION 50','DISSOLUTION 90','DISSOLUTION 110/S','DISSOLUTION 410','DISSOLUTION 410 DILUÉE','DISSOLUTION 406 (LOCTITE)']},
+    latex: { title:'Fiche de Contrôle à la Réception du Latex', code:'CQR_FS_005', extra:'latex',
+      designations:['AQUATEX NEUTRE','AQUATEX PISTOLABLE 60','AQUATEX PISTOLABLE 80','AQUATEX PISTOLABLE 90']},
+    'suiveuse-colle': { title:'Fiche Suiveuse — Contrôle Qualité de la Colle', code:'CQR_SUV_COLLE', extra:'suiveuse'},
+    'suiveuse-latex': { title:'Fiche Suiveuse — Contrôle Qualité du Latex', code:'CQR_SUV_LATEX', extra:'suiveuse'}
+  };
+
+  const cfg = configs[type];
+  if (!cfg) return;
+
+  const echantillonnage = cfg.extra === 'colle' || cfg.extra === 'latex' ? '100%' : '10%';
+  const rowsCount = 20;
+
+  let bodyContent = '';
+
+  // Fiches Colle / Latex (désignations en lignes)
+  if (cfg.extra === 'colle' || cfg.extra === 'latex') {
+    const aspectText = cfg.extra === 'colle'
+      ? 'Liquide visqueux · Couleur jaune claire (HEXANE : transparent, odeur forte)'
+      : 'Liquide non coagulé · Couleur blanche · Faible odeur d\'ammoniaque · Bulle d\'eau';
+    bodyContent = `
+    <table class="fc-table" style="width:100%;margin-bottom:14px;">
+      <tr><td style="width:30%"><b>Fournisseur :</b></td><td></td><td style="width:30%"><b>Date d'arrivage :</b></td><td></td></tr>
+      <tr><td><b>N°BL :</b></td><td></td><td><b>Qté contrôlée :</b></td><td></td></tr>
+      <tr><td><b>Qté écartée :</b></td><td></td><td><b>Date de contrôle :</b></td><td></td></tr>
+      <tr><td><b>Contrôleur :</b></td><td></td><td><b>Échantillonnage :</b></td><td>${echantillonnage}</td></tr>
+    </table>
+    <table class="fc-table" style="width:100%;">
+      <thead><tr style="background:#f0f0f0;">
+        <th style="width:22%">Désignation</th><th>N°LOT</th><th style="width:22%">Conformité date</th>
+        <th style="width:22%">Aspect / Qualité emballage</th><th style="width:14%">Conformité</th>
+      </tr></thead>
+      <tbody>
+        ${cfg.designations.map(d => `<tr style="height:32px;">
+          <td>${d}</td><td></td><td></td><td></td>
+          <td><label style="margin-right:6px;"><input type="checkbox"> Conf.</label> <label><input type="checkbox"> NC</label></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>
+    <div style="margin-top:14px;padding:8px;border:1px solid #ccc;border-radius:4px;"><b>Observations :</b><div style="height:60px;"></div></div>`;
+
+  // Fiche Suiveuse
+  } else if (cfg.extra === 'suiveuse') {
+    bodyContent = `
+    <table class="fc-table" style="width:100%;margin-bottom:14px;">
+      <tr><td><b>Fournisseur :</b></td><td></td><td><b>Date d'arrivage :</b></td><td></td></tr>
+      <tr><td><b>N°BL :</b></td><td></td><td><b>N°LOT :</b></td><td></td></tr>
+      <tr><td><b>Contrôleur :</b></td><td></td><td><b>Date de contrôle :</b></td><td></td></tr>
+    </table>
+    <table class="fc-table" style="width:100%;">
+      <thead><tr style="background:#f0f0f0;">
+        <th>#</th><th>Désignation</th><th>N°LOT</th><th>Conformité date</th><th>Aspect</th><th>Qualité emballage</th><th>Conformité</th>
+      </tr></thead>
+      <tbody>${Array.from({length:12},(_,i)=>`<tr style="height:28px;"><td>${i+1}</td><td></td><td></td><td></td><td></td><td></td>
+        <td><label><input type="checkbox"> C</label> <label><input type="checkbox"> NC</label></td></tr>`).join('')}
+      </tbody>
+    </table>`;
+
+  // Fiche générale (QU-10-D)
+  } else if (cfg.extra === 'generale') {
+    bodyContent = `
+    <table class="fc-table" style="width:100%;margin-bottom:10px;">
+      ${cfg.fields.map(f => `<tr><td style="width:35%;font-weight:600">${f.label} :</td><td></td></tr>`).join('')}
+    </table>
+    <div style="background:#fffde7;border:1px solid #ccc;padding:10px;font-weight:600;font-size:14px;margin-bottom:8px;">Résultats de contrôle de la marchandise :</div>
+    <table class="fc-table" style="width:100%;margin-bottom:10px;">
+      <tr><td style="width:35%">Quantité contrôlée :</td><td></td></tr>
+      <tr><td>Quantité NC :</td><td></td></tr>
+      <tr><td>% NC :</td><td></td></tr>
+      <tr><td>Non-conformités :</td><td style="height:60px;"></td></tr>
+    </table>
+    <div style="background:#fffde7;border:1px solid #ccc;padding:10px;font-weight:600;font-size:14px;margin-bottom:8px;">Décisions du contrôle : &nbsp;&nbsp;&nbsp; Date :</div>
+    <div style="padding:10px;">
+      ${['A livrer à la production sous réserve d\'autocontrôle','Écarter la quantité NC et réclamer au fournisseur','Écarter tout l\'arrivage et réclamer au fournisseur','Réclamer au fournisseur les non-conformités relevées'].map(d=>
+        `<div style="margin-bottom:8px;"><input type="checkbox" style="margin-right:8px;">${d}</div>`
+      ).join('')}
+    </div>
+    <div style="background:#fffde7;border:1px solid #ccc;padding:10px;font-weight:600;font-size:14px;margin-bottom:8px;">Observations :</div>
+    <div style="height:80px;border:1px solid #ccc;margin-bottom:10px;"></div>`;
+
+  // Fiches avec tableau d'échantillons et critères
+  } else {
+    const criteres = cfg.criteres || ['Apparence générale','Qualité emballage','Dimensions','Conformité étiquetage'];
+    bodyContent = `
+    <table class="fc-table" style="width:100%;margin-bottom:10px;">
+      ${(cfg.fields||[]).map(f=>`<tr><td style="width:35%;font-weight:600">${f.label} :</td><td></td><td style="width:25%;font-weight:600">Échantillonnage :</td><td>${echantillonnage}</td></tr>`).slice(0,4).join('')}
+    </table>
+    <table class="fc-table" style="width:100%;">
+      <thead>
+        <tr style="background:#f0f0f0;">
+          <th style="width:6%">N° Palette</th>
+          <th style="width:7%">N° Échantillon</th>
+          ${criteres.map(c=>`<th style="font-size:9px;">${c}</th>`).join('')}
+          <th style="width:12%">Conformité</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${Array.from({length:rowsCount},(_,i)=>`<tr style="height:24px;">
+          <td></td><td></td>
+          ${criteres.map(()=>'<td></td>').join('')}
+          <td><label style="font-size:10px;margin-right:4px;"><input type="checkbox"> C</label><label style="font-size:10px;"><input type="checkbox"> NC</label></td>
+        </tr>`).join('')}
+        <tr style="background:#f5f5f5;font-weight:600;font-size:11px;">
+          <td colspan="2">TOTAL</td>
+          ${criteres.map(()=>'<td></td>').join('')}
+          <td></td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px;">
+      <div><b>Qté contrôlée :</b> <span style="border-bottom:1px solid #000;display:inline-block;width:80px;"></span></div>
+      <div><b>Qté NC :</b> <span style="border-bottom:1px solid #000;display:inline-block;width:80px;"></span></div>
+      <div><b>% NC :</b> <span style="border-bottom:1px solid #000;display:inline-block;width:80px;"></span></div>
+    </div>
+    <div style="margin-top:8px;padding:8px;border:1px solid #ccc;border-radius:3px;"><b>Observations :</b><div style="height:50px;"></div></div>`;
+  }
+
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8">
+  <title>${cfg.title}</title>
+  <style>
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:Arial,sans-serif; font-size:12px; color:#000; padding:20px; }
+    .fc-header { display:flex; align-items:flex-start; justify-content:space-between; border:1px solid #000; padding:10px; margin-bottom:14px; }
+    .fc-logo { font-size:18px; font-weight:700; letter-spacing:-0.5px; color:#1a1a1a; }
+    .fc-title { font-size:16px; font-weight:700; text-align:center; flex:1; padding:0 12px; }
+    .fc-code { font-size:11px; text-align:right; color:#555; }
+    .fc-table { border-collapse:collapse; width:100%; }
+    .fc-table td, .fc-table th { border:1px solid #ccc; padding:5px 8px; }
+    .fc-table thead th { background:#f0f0f0; font-size:10px; text-align:center; }
+    .fc-table td { font-size:11px; }
+    .fc-sigs { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:16px; }
+    .fc-sig { border:1px solid #ccc; padding:10px; min-height:60px; }
+    .fc-sig-label { font-size:10px; font-weight:600; text-align:center; margin-bottom:6px; text-transform:uppercase; }
+    @media print { body { padding:10px; } @page { margin:10mm; } }
+  </style>
+  </head><body>
+  <div class="fc-header">
+    <div><div class="fc-logo">LE CHAMEAU</div><div style="font-size:9px;color:#555;">1927</div></div>
+    <div class="fc-title">${cfg.title}<br><span style="font-size:12px;font-weight:400;color:#555;">SCZ — LE CHAMEAU · Service QHSE</span></div>
+    <div class="fc-code"><b>CODE :</b> ${cfg.code}<br><b>Date :</b> ${d}</div>
+  </div>
+  ${bodyContent}
+  <div class="fc-sigs">
+    <div class="fc-sig"><div class="fc-sig-label">Visa Contrôleur Qualité</div></div>
+    <div class="fc-sig"><div class="fc-sig-label">Visa Chargé de Contrôle Réception</div></div>
+    <div class="fc-sig"><div class="fc-sig-label">Visa Responsable QHSE & Laboratoire</div></div>
+  </div>
+  <script>window.onload=()=>{window.print();}<\/script>
+  </body></html>`;
+
+  const w = window.open('', '_blank');
+  if (w) { w.document.write(html); w.document.close(); }
+  else showNotif('Autorisez les pop-ups pour imprimer les fiches.', 'warn');
+}
+
+// ===== TAB 1 — BATCH =====
+let batchNum = 847;
+function creerBatch() {
+  batchNum++;
+  document.getElementById('batch-num').textContent = 'BT-2025-0' + batchNum;
+  const h = parseFloat(document.getElementById('humidite').value);
+  const alert = document.getElementById('humidite-alert');
+  if (h > 2.5) { alert.style.display = 'flex'; } else { alert.style.display = 'none'; }
+  showNotif('Batch BT-2025-0' + batchNum + ' créé avec succès');
+}
+function resetForm() {
+  document.getElementById('lot-mp').value = '';
+  document.getElementById('humidite').value = '';
+  document.getElementById('masse').value = '';
+}
+document.getElementById('humidite').addEventListener('input', function() {
+  const h = parseFloat(this.value);
+  const alert = document.getElementById('humidite-alert');
+  if (h > 2.5) { alert.style.display = 'flex'; } else { alert.style.display = 'none'; }
+});
+
+// ===== TAB 2 — MELANGE CHART =====
+let coupleChartInit = false, coupleChart;
+function initCoupleChart() {
+  coupleChartInit = true;
+  const labels = [], data = [];
+  for (let i = 0; i <= 7; i++) { labels.push(i + ':00'); data.push(20 + Math.random()*15 + i*8); }
+  data[data.length-1] = 87;
+  coupleChart = new Chart(document.getElementById('coupleChart'), {
+    type: 'line',
+    data: { labels, datasets: [
+      { label: 'Couple (Nm)', data, borderColor: '#ef4444', backgroundColor: 'rgba(239,68,68,0.08)', fill: true, tension: 0.4, pointRadius: 3 },
+      { label: 'Seuil max', data: labels.map(()=>80), borderColor: '#f59e0b', borderDash: [6,3], pointRadius: 0 }
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { x: { ticks: { color: '#4a6a8f' }, grid: { color: 'rgba(100,160,255,0.06)' } },
+                y: { ticks: { color: '#4a6a8f' }, grid: { color: 'rgba(100,160,255,0.06)' }, min: 0, max: 120 } } }
+  });
+}
+
+// Timer mélange
+let melangeSeconds = 422;
+setInterval(()=>{
+  melangeSeconds++;
+  const m = Math.floor(melangeSeconds/60), s = melangeSeconds%60;
+  const el = document.getElementById('melange-timer');
+  if (el) el.textContent = m + ':' + String(s).padStart(2,'0');
+}, 1000);
+
+// ===== TAB 3 — QC =====
+
+// SMC color swatches
+const SMC_SWATCHES = {
+  SMC005:'#6B3A2A', SMC006:'#1B2A4A', SMC007:'#5C3317', SMC148:'#3B1F0F',
+  SMC030:'#3B1F0F', SMC151:'#8B7355', SMC051:'#E8D5A3', SMC052:'#5A6E7A',
+  SMC006b:'#D4A96A', SMC002:'#111111', SMC022:'#111111', SMC151b:'#8B1A1A',
+  SMC001:'#3A6B2A', SMC001b:'#3A6B2A'
+};
+
+// Canonical SMC code mapping (aliases → canonical)
+function canonicalSMC(raw) {
+  const aliases = { SMC006b:'SMC006', SMC151b:'SMC151', SMC001b:'SMC001', SMC051:'SMC051', SMC148:'SMC148', SMC030:'SMC030' };
+  return aliases[raw] || raw;
+}
+
+// Spec limits per canonical SMC code
+const SPECS = {
+  ML: {
+    LSL: {SMC022:11.1,SMC002:11.1,SMC005:12.02,SMC007:11.33,SMC052:9.54,SMC053:7.96,SMC151:9.97,SMC001:10.21,SMC146:11.4,SMC006:10.77},
+    USL: {SMC022:17.84,SMC002:19.24,SMC005:20.04,SMC007:18.77,SMC052:15.74,SMC053:18.63,SMC151:18.33,SMC001:17.21,SMC146:17.8,SMC006:18.35}
+  },
+  MH: {
+    LSL: {SMC022:50.8,SMC002:48.5,SMC005:46.2,SMC007:52,SMC052:48.7,SMC053:46.2,SMC151:48.5,SMC001:51.8,SMC146:51.3,SMC006:50.5},
+    USL: {SMC022:67,SMC002:72,SMC005:66.3,SMC007:70,SMC052:72,SMC053:82.2,SMC151:68,SMC001:68.2,SMC146:65.7,SMC006:66}
+  },
+  TS2: {
+    LSL: {SMC022:0.9,SMC002:0.76,SMC005:0.69,SMC007:0.73,SMC052:0.82,SMC053:0.61,SMC151:0.87,SMC001:0.98,SMC146:0.99,SMC006:0.96},
+    USL: {SMC022:1.52,SMC002:1.44,SMC005:1.44,SMC007:1.43,SMC052:1.53,SMC053:1.45,SMC151:1.52,SMC001:1.63,SMC146:1.53,SMC006:1.57}
+  },
+  T50: {
+    LSL: {SMC022:1.52,SMC002:1.23,SMC005:1.26,SMC007:1.3,SMC052:1.35,SMC053:1.06,SMC151:1.46,SMC001:1.59,SMC146:1.6,SMC006:1.55},
+    USL: {SMC022:2.37,SMC002:2.43,SMC005:2.22,SMC007:2.21,SMC052:2.31,SMC053:2.21,SMC151:2.32,SMC001:2.52,SMC146:2.36,SMC006:2.46}
+  },
+  T90: {
+    LSL: {SMC022:1.99,SMC002:1.6,SMC005:1.83,SMC007:1.71,SMC052:1.6,SMC053:1.36,SMC151:1.93,SMC001:2.02,SMC146:2.16,SMC006:2.08},
+    USL: {SMC022:3.08,SMC002:3.1,SMC005:3.13,SMC007:2.83,SMC052:4.2,SMC053:2.9,SMC151:3.04,SMC001:3.23,SMC146:3.12,SMC006:3.26}
+  }
+};
+
+function getSpec(param, bound, smc) {
+  const s = SPECS[param] && SPECS[param][bound];
+  return s ? (s[smc] !== undefined ? s[smc] : null) : null;
+}
+
+function onCouleurChange() {
+  const raw = document.getElementById('couleur-melange').value;
+  const code = raw ? canonicalSMC(raw) : '';
+  const codeEl = document.getElementById('smc-code-display');
+  const swatch = document.getElementById('smc-color-swatch');
+  codeEl.textContent = raw ? canonicalSMC(raw) : '—';
+  swatch.style.background = raw && SMC_SWATCHES[raw] ? SMC_SWATCHES[raw] : 'var(--bg3)';
+  // Update limit hints
+  if (code) {
+    const pairs = [
+      ['mh','ML',document.getElementById('mh-limits')],
+      ['ml','MH',document.getElementById('ml-limits')],
+      ['ts2','TS2',document.getElementById('ts2-limits')],
+      ['t50','T50',document.getElementById('t50-limits')],
+      ['t90','T90',document.getElementById('t90-limits')]
+    ];
+    pairs.forEach(([,param,el]) => {
+      const lsl = getSpec(param,'LSL',code), usl = getSpec(param,'USL',code);
+      el.textContent = lsl !== null ? 'LSL ' + lsl + ' — USL ' + usl : 'Pas de spec pour ce code';
+    });
+  }
+  liveCheck();
+}
+
+function checkParam(val, lsl, usl) {
+  if (lsl === null || usl === null || isNaN(val)) return null;
+  return val >= lsl && val <= usl;
+}
+
+function updateParamBadge(id, ok, val, unit) {
+  const badge = document.getElementById('badge-' + id);
+  const valEl = document.getElementById('val-' + id);
+  const bar = document.getElementById('bar-' + id);
+  if (ok === null) {
+    badge.className = 'badge badge-gray'; badge.textContent = '?';
+    valEl.style.color = 'var(--text2)'; valEl.textContent = val ? val + ' ' + unit : '—';
+    if (bar) { bar.style.width = '0%'; bar.style.background = 'var(--text3)'; }
+    return;
+  }
+  const color = ok ? 'var(--green)' : 'var(--red)';
+  badge.className = ok ? 'badge badge-green' : 'badge badge-red';
+  badge.textContent = ok ? '✓' : '✗';
+  valEl.style.color = color;
+  valEl.textContent = val + ' ' + unit;
+  if (bar) { bar.style.width = '75%'; bar.style.background = color; }
+}
+
+function liveCheck() {
+  const raw = document.getElementById('couleur-melange').value;
+  if (!raw) return;
+  const code = canonicalSMC(raw);
+  const mlV = parseFloat(document.getElementById('mh-val').value);
+  const mhV = parseFloat(document.getElementById('ml-val').value);
+  const ts2V = parseFloat(document.getElementById('ts2-val').value);
+  const t50V = parseFloat(document.getElementById('t50-val').value);
+  const t90V = parseFloat(document.getElementById('t90-val').value);
+  updateParamBadge('ml', checkParam(mlV, getSpec('ML','LSL',code), getSpec('ML','USL',code)), mlV, 'dN·m');
+  updateParamBadge('mh', checkParam(mhV, getSpec('MH','LSL',code), getSpec('MH','USL',code)), mhV, 'dN·m');
+  updateParamBadge('ts2', checkParam(ts2V, getSpec('TS2','LSL',code), getSpec('TS2','USL',code)), ts2V, 'min');
+  updateParamBadge('t50', checkParam(t50V, getSpec('T50','LSL',code), getSpec('T50','USL',code)), t50V, 'min');
+  updateParamBadge('t90', checkParam(t90V, getSpec('T90','LSL',code), getSpec('T90','USL',code)), t90V, 'min');
+}
+
+function updateMooneyPreview() {
+  const v = parseFloat(document.getElementById('mooney-val').value) || 0;
+  const el = document.getElementById('mooney-display');
+  if (el) el.textContent = v + ' MU';
+}
+
+function calculerConformite() {
+  const raw = document.getElementById('couleur-melange').value;
+  const box = document.getElementById('decision-box');
+  const txt = document.getElementById('decision-text');
+  const det = document.getElementById('decision-detail');
+  const globalBadge = document.getElementById('global-badge');
+
+  if (!raw) {
+    box.style.background = 'var(--bg3)'; box.style.borderColor = 'var(--border2)';
+    txt.style.color = 'var(--orange)'; txt.textContent = '⚠ Code SMC requis';
+    det.style.color = 'var(--text2)'; det.textContent = 'Sélectionnez la couleur de mélange pour calculer la conformité';
+    return;
+  }
+
+  const code = canonicalSMC(raw);
+  const mlV = parseFloat(document.getElementById('mh-val').value);
+  const mhV = parseFloat(document.getElementById('ml-val').value);
+  const ts2V = parseFloat(document.getElementById('ts2-val').value);
+  const t50V = parseFloat(document.getElementById('t50-val').value);
+  const t90V = parseFloat(document.getElementById('t90-val').value);
+
+  const results = [
+    checkParam(mlV, getSpec('ML','LSL',code), getSpec('ML','USL',code)),
+    checkParam(mhV, getSpec('MH','LSL',code), getSpec('MH','USL',code)),
+    checkParam(ts2V, getSpec('TS2','LSL',code), getSpec('TS2','USL',code)),
+    checkParam(t50V, getSpec('T50','LSL',code), getSpec('T50','USL',code)),
+    checkParam(t90V, getSpec('T90','LSL',code), getSpec('T90','USL',code))
+  ].filter(r => r !== null);
+
+  liveCheck();
+
+  const allOk = results.every(r => r === true);
+  const anyFail = results.some(r => r === false);
+  const failCount = results.filter(r => r === false).length;
+  const okCount = results.filter(r => r === true).length;
+
+  if (allOk && results.length > 0) {
+    box.style.background = 'var(--green-dim)'; box.style.borderColor = 'rgba(34,197,94,.4)';
+    txt.style.color = 'var(--green)'; txt.textContent = '✓ CONFORME';
+    det.style.color = 'var(--green)'; det.textContent = code + ' — ' + okCount + '/' + results.length + ' paramètres conformes — Batch approuvé';
+    globalBadge.className = 'badge badge-green'; globalBadge.textContent = 'CONFORME';
+  } else if (anyFail) {
+    box.style.background = 'var(--red-dim)'; box.style.borderColor = 'rgba(239,68,68,.4)';
+    txt.style.color = 'var(--red)'; txt.textContent = '✗ NON CONFORME';
+    det.style.color = 'var(--red)'; det.textContent = code + ' — ' + failCount + ' paramètre(s) hors spec — NC à ouvrir';
+    globalBadge.className = 'badge badge-red'; globalBadge.textContent = 'NON CONFORME';
+  } else {
+    box.style.background = 'var(--bg3)'; box.style.borderColor = 'var(--border2)';
+    txt.style.color = 'var(--text2)'; txt.textContent = 'Données insuffisantes';
+    det.style.color = 'var(--text3)'; det.textContent = 'Complétez les mesures';
+    globalBadge.className = 'badge badge-gray'; globalBadge.textContent = 'En attente';
+  }
+
+  // Show spec summary
+  const specsDiv = document.getElementById('specs-summary');
+  const specsText = document.getElementById('specs-text');
+  specsDiv.style.display = 'block';
+  specsText.innerHTML = [
+    ['ML', 'ML','USL'], ['MH', 'MH','USL'], ['Ts2', 'TS2','USL'], ['T50', 'T50','USL'], ['T90', 'T90','USL']
+  ].map(([label, param]) => {
+    const lsl = getSpec(param,'LSL',code), usl = getSpec(param,'USL',code);
+    return lsl !== null ? label + ' : [' + lsl + ' – ' + usl + ']' : '';
+  }).filter(Boolean).join(' &nbsp;|&nbsp; ');
+}
+
+let qcChartInit = false;
+function initQcChart() {
+  qcChartInit = true;
+  const days = ['Lun 16','Mar 17','Mer 18','Jeu 19','Ven 20','Lun 23','Mar 24','Mer 25'];
+  new Chart(document.getElementById('qcChart'), {
+    type: 'line',
+    data: { labels: days, datasets: [
+      { label: 'Mooney MU', data: [52,48,63,71,55,50,58,52], borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.08)', fill: true, tension: 0.4 },
+      { label: 'Limite sup (65)', data: days.map(()=>65), borderColor: '#22c55e', borderDash: [4,4], pointRadius: 0 },
+      { label: 'Limite inf (45)', data: days.map(()=>45), borderColor: '#22c55e', borderDash: [4,4], pointRadius: 0 }
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { x: { ticks: { color: '#4a6a8f' }, grid: { color: 'rgba(100,160,255,0.06)' } },
+                y: { ticks: { color: '#4a6a8f' }, grid: { color: 'rgba(100,160,255,0.06)' }, min: 20, max: 90 } } }
+  });
+}
+
+// ===== TAB 4 — RECHAUFFAGE =====
+function validerRechauffage() {
+  showNotif('BT-2025-0847 validé — Transfert calandrage autorisé');
+}
+
+// ===== TAB 5 — CALANDRAGE =====
+let calChartInit = false;
+function drawEpaisseur() {
+  const container = document.getElementById('epaisseur-live');
+  if (!container) return;
+  container.innerHTML = '';
+  const vals = [2.15,2.18,2.20,2.22,2.21,2.19,2.20,2.22,2.21,2.18,2.17,2.16,2.20,2.22,2.20,2.19,2.21,2.26,2.24,2.20];
+  vals.forEach(v => {
+    const pct = ((v - 2.1) / 0.3) * 100;
+    const color = v < 2.10 || v > 2.30 ? 'var(--red)' : 'var(--green)';
+    const bar = document.createElement('div');
+    bar.style.cssText = 'flex:1;border-radius:2px 2px 0 0;min-height:4px;transition:all .3s;background:' + color + ';height:' + Math.max(4, pct) + '%';
+    container.appendChild(bar);
+  });
+}
+function initCalChart() {
+  calChartInit = true;
+  const positions = [];
+  const data = [];
+  for (let i = 0; i <= 60; i += 2) {
+    positions.push(i + 'm');
+    data.push(+(2.18 + (Math.random()-0.5)*0.1).toFixed(3));
+  }
+  new Chart(document.getElementById('calChart'), {
+    type: 'line',
+    data: { labels: positions, datasets: [
+      { label: 'Épaisseur (mm)', data, borderColor: '#06b6d4', backgroundColor: 'rgba(6,182,212,0.06)', fill: true, tension: 0.3, pointRadius: 2 },
+      { label: 'Limite sup (2.30)', data: positions.map(()=>2.30), borderColor: '#22c55e', borderDash: [4,4], pointRadius: 0 },
+      { label: 'Limite inf (2.10)', data: positions.map(()=>2.10), borderColor: '#22c55e', borderDash: [4,4], pointRadius: 0 },
+      { label: 'Cible (2.20)', data: positions.map(()=>2.20), borderColor: 'rgba(59,130,246,0.4)', borderDash: [2,2], pointRadius: 0 }
+    ]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { x: { ticks: { color: '#4a6a8f', maxTicksLimit: 10 }, grid: { color: 'rgba(100,160,255,0.06)' } },
+                y: { ticks: { color: '#4a6a8f' }, grid: { color: 'rgba(100,160,255,0.06)' }, min: 2.0, max: 2.5 } } }
+  });
+}
+
+// ===== TAB 6 — OEE CHART =====
+let oeeChartInit = false;
+function initOeeChart() {
+  oeeChartInit = true;
+  const hours = ['06h','07h','08h','09h','10h','11h','12h','13h','14h','15h','16h','17h'];
+  new Chart(document.getElementById('oeeChart'), {
+    type: 'bar',
+    data: { labels: hours, datasets: [{
+      label: 'Batches/h', data: [1,2,2,1,2,2,0,1,2,2,2,1],
+      backgroundColor: hours.map((h,i) => i===11?'rgba(59,130,246,0.7)':'rgba(34,197,94,0.4)'),
+      borderColor: hours.map((h,i) => i===11?'#3b82f6':'#22c55e'),
+      borderWidth: 1
+    }]},
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+      scales: { x: { ticks: { color: '#4a6a8f' }, grid: { display: false } },
+                y: { ticks: { color: '#4a6a8f', stepSize: 1 }, grid: { color: 'rgba(100,160,255,0.06)' }, max: 3 } } }
+  });
+}
+
+// ===== TAB 7 — TRACABILITE =====
+function lancerTrace() {
+  showNotif('Traçabilité chargée pour : ' + document.getElementById('trace-search').value);
+}
+function setTrace(val) {
+  document.getElementById('trace-search').value = val;
+  lancerTrace();
+}
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║           TraceRubber MES  — Architecture POO               ║
+// ║  Persistance localStorage · Orienté Objet ES6 Classes       ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// ── Constantes globales process (déclarées en premier) ──────────
+const PROCESS_ORDER  = ['reception','melange','laboQC','rechauffage','calandrage','capa'];
+const PROCESS_LABELS = {
+  reception:   { label:'Prémix',      icon:'📦', short:'Prémix'    },
+  melange:     { label:'Mélange',     icon:'⚙',  short:'Mélange'   },
+  laboQC:      { label:'Labo / QC',   icon:'🔬', short:'Labo QC'   },
+  rechauffage: { label:'Réchauffage', icon:'🌡', short:'Réchauf.'  },
+  calandrage:  { label:'Calandrage',  icon:'📏', short:'Caland.'   },
+  capa:        { label:'CAPA / NC',   icon:'⚠',  short:'CAPA'      }
+};
+
+// ── Utilitaire notification ──────────────────────────────────────
+function showNotif(msg, type = 'success') {
+  const colors = {
+    success: { bg:'#0d2b1a', border:'rgba(34,197,94,0.45)', text:'#22c55e' },
+    warn:    { bg:'#2b1e0a', border:'rgba(245,158,11,0.45)', text:'#f59e0b' },
+    error:   { bg:'#2b0a0a', border:'rgba(239,68,68,0.45)',  text:'#ef4444' },
+    info:    { bg:'#0a1a2b', border:'rgba(6,182,212,0.45)',  text:'#06b6d4' }
+  };
+  const c = colors[type] || colors.success;
+  const n = document.createElement('div');
+  n.style.cssText = `position:fixed;top:70px;right:24px;background:${c.bg};border:1px solid ${c.border};color:${c.text};padding:12px 20px;border-radius:8px;font-size:13px;z-index:9999;box-shadow:0 4px 20px rgba(0,0,0,0.5);animation:slideIn .3s ease;max-width:360px;`;
+  n.textContent = (type === 'success' ? '✓ ' : type === 'warn' ? '⚠ ' : type === 'error' ? '✕ ' : 'ℹ ') + msg;
+  document.body.appendChild(n);
+  setTimeout(() => { n.style.opacity = '0'; n.style.transition = 'opacity .3s'; setTimeout(() => n.remove(), 300); }, 3200);
+}
+
+// ════════════════════════════════════════════════════════════════
+// CLASSE 1 — ProcessEntry : un enregistrement de données process
+// ════════════════════════════════════════════════════════════════
+class ProcessEntry {
+  constructor(proc, lot, fields, statut, sc) {
+    this.id    = 'E-' + Date.now() + '-' + Math.random().toString(36).slice(2,6).toUpperCase();
+    this.proc  = proc;          // 'reception' | 'melange' | etc.
+    this.lot   = lot;           // N° batch lié
+    this.ts    = new Date().toLocaleString('fr-FR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+    this.tsRaw = Date.now();    // for sorting
+    this.fields = fields;       // { key: value }
+    this.statut = statut;
+    this.sc     = sc;           // badge class
+  }
+
+  /** Sérialise en objet JSON pur pour localStorage */
+  toJSON() {
+    return { id:this.id, proc:this.proc, lot:this.lot, ts:this.ts, tsRaw:this.tsRaw, fields:this.fields, statut:this.statut, sc:this.sc };
+  }
+
+  /** Reconstruit depuis un objet JSON (désérialisation) */
+  static fromJSON(obj) {
+    const e = Object.create(ProcessEntry.prototype);
+    return Object.assign(e, obj);
+  }
+
+  /** Résumé court des 3 premiers champs (pour affichage compact) */
+  get summary() {
+    return Object.entries(this.fields).slice(0, 3)
+      .map(([k, v]) => `${k}: ${v}`).join(' · ');
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// CLASSE 2 — BatchLot : regroupe toutes les étapes d'un N° lot
+// ════════════════════════════════════════════════════════════════
+class BatchLot {
+  constructor(lotId) {
+    this.lotId   = lotId;
+    this.entries = {};  // { proc: ProcessEntry[] }
+    PROCESS_ORDER.forEach(p => this.entries[p] = []);
+  }
+
+  addEntry(entry) {
+    if (!this.entries[entry.proc]) this.entries[entry.proc] = [];
+    this.entries[entry.proc].push(entry);
+  }
+
+  /** Statut global : rouge si 1 NC, orange si 1 alerte, sinon vert */
+  get globalStatus() {
+    const all = this.allEntries;
+    if (all.some(e => e.sc === 'badge-red'))    return { sc:'badge-red',    label:'Non conforme' };
+    if (all.some(e => e.sc === 'badge-orange')) return { sc:'badge-orange', label:'Alerte' };
+    if (all.length === 0)                        return { sc:'badge-gray',   label:'Vide' };
+    return { sc:'badge-green', label:'Conforme' };
+  }
+
+  get allEntries() {
+    return PROCESS_ORDER.flatMap(p => this.entries[p] || []);
+  }
+
+  /** Nombre d'étapes renseignées */
+  get stepsCount() {
+    return PROCESS_ORDER.filter(p => (this.entries[p] || []).length > 0).length;
+  }
+
+  /** Dernière entrée d'un processus */
+  lastOf(proc) {
+    const arr = this.entries[proc] || [];
+    return arr.length ? arr[arr.length - 1] : null;
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// CLASSE 3 — MESStore : persistance Firebase Firestore (multi-appareils)
+// ════════════════════════════════════════════════════════════════
+class MESStore {
+  static STORAGE_KEY = 'tracerubber_mes_v1';
+
+  constructor() {
+    this._data  = this._empty();
+    this._ready = false;  // true après loadFromCloud()
+  }
+
+  // ── Attendre que Firebase soit initialisé ─────────────────────
+  async _waitFirebase(timeout = 8000) {
+    if (window._firebaseReady) return;
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Firebase timeout')), timeout);
+      document.addEventListener('firebaseReady', () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+  }
+
+  // ── Résoudre le driver : Firestore si dispo, sinon localStorage ─
+  get _driver() {
+    return window._firestore || this._localStorageDriver;
+  }
+
+  // ── Driver de secours : localStorage (même appareil) ──────────
+  get _localStorageDriver() {
+    return {
+      async get(key) {
+        const v = localStorage.getItem(key);
+        return v ? { value: v } : null;
+      },
+      async set(key, value) {
+        localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+        return { key, value };
+      },
+      async delete(key) {
+        localStorage.removeItem(key);
+        return { key, deleted: true };
+      }
+    };
+  }
+
+  /** Charge depuis Firestore (ou localStorage en fallback) */
+  async loadFromCloud() {
+    try {
+      await this._waitFirebase(6000);
+    } catch(e) {
+      console.warn('[MESStore] Firebase non disponible → localStorage fallback');
+    }
+    try {
+      const result = await this._driver.get(MESStore.STORAGE_KEY);
+      if (!result || !result.value) { this._ready = true; return; }
+      const parsed = typeof result.value === 'string' ? JSON.parse(result.value) : result.value;
+      const loaded = this._empty();
+      PROCESS_ORDER.forEach(proc => {
+        if (Array.isArray(parsed[proc])) {
+          loaded[proc] = parsed[proc].map(obj => ProcessEntry.fromJSON(obj));
+        }
+      });
+      this._data  = loaded;
+      this._ready = true;
+      const isCloud = !!window._firestore;
+      console.info('[MESStore] Données chargées via', isCloud ? '☁ Firebase Firestore' : '💾 localStorage');
+    } catch (err) {
+      console.warn('[MESStore] Erreur chargement (données vides):', err);
+      this._data  = this._empty();
+      this._ready = true;
+    }
+  }
+
+  /** Sauvegarde l'état complet */
+  async _save() {
+    try {
+      const serialized = {};
+      PROCESS_ORDER.forEach(proc => {
+        serialized[proc] = this._data[proc].map(e => e.toJSON());
+      });
+      const value = JSON.stringify(serialized);
+      const result = await this._driver.set(MESStore.STORAGE_KEY, value);
+      if (!result) console.error('[MESStore] Échec sauvegarde');
+      else {
+        const isCloud = !!window._firestore;
+        console.info('[MESStore] Sauvegardé via', isCloud ? '☁ Firestore' : '💾 localStorage');
+      }
+    } catch (err) {
+      showNotif('⚠ Erreur sauvegarde: ' + err.message, 'error');
+    }
+  }
+
+  _empty() {
+    const obj = {};
+    PROCESS_ORDER.forEach(p => obj[p] = []);
+    return obj;
+  }
+
+  async add(entry) {
+    if (!this._data[entry.proc]) this._data[entry.proc] = [];
+    this._data[entry.proc].push(entry);
+    await this._save();
+  }
+
+  async remove(id) {
+    PROCESS_ORDER.forEach(proc => {
+      this._data[proc] = this._data[proc].filter(e => e.id !== id);
+    });
+    await this._save();
+  }
+
+  byProc(proc) { return this._data[proc] || []; }
+
+  get all() {
+    return PROCESS_ORDER.flatMap(p => this._data[p]).sort((a, b) => b.tsRaw - a.tsRaw);
+  }
+
+  get byLot() {
+    const map = new Map();
+    PROCESS_ORDER.forEach(proc => {
+      this._data[proc].forEach(entry => {
+        if (!map.has(entry.lot)) map.set(entry.lot, new BatchLot(entry.lot));
+        map.get(entry.lot).addEntry(entry);
+      });
+    });
+    return map;
+  }
+
+  async clear() {
+    this._data = this._empty();
+    try { await this._driver.delete(MESStore.STORAGE_KEY); }
+    catch (err) { console.warn('[MESStore] Erreur suppression:', err); }
+  }
+
+  get stats() {
+    return {
+      total : this.all.length,
+      lots  : this.byLot.size,
+      nc    : this.all.filter(e => e.sc === 'badge-red').length,
+      today : this.all.filter(e => new Date(e.tsRaw).toDateString() === new Date().toDateString()).length
+    };
+  }
+
+  /** Indicateur visuel du driver actif */
+  get storageInfo() {
+    return window._firestore
+      ? { label: '☁ Firebase Firestore', color: 'var(--cyan)', icon: '☁' }
+      : { label: '💾 localStorage (local)', color: 'var(--orange)', icon: '💾' };
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// CLASSE 4 — UIRenderer : rendu de tous les tableaux / vues
+// ════════════════════════════════════════════════════════════════
+class UIRenderer {
+  constructor(store) {
+    this.store = store;
+  }
+
+  /** Rend toutes les vues */
+  renderAll() {
+    this.renderProcTab(window._currentProcTab || 'reception');
+    this.renderGlobalTable();
+    this.renderLotUnified();
+    this.renderMonitoring();
+    this.updateCounts();
+  }
+
+  updateCounts() {
+    const s = this.store.stats;
+    this._set('monitoring-count', s.total + ' enregistrement(s)', s.total > 0 ? 'badge-green' : 'badge-gray');
+    this._set('trace-count',      s.total + ' entrée(s)',         s.total > 0 ? 'badge-green' : 'badge-gray');
+    this._set('lot-unified-count', s.lots + ' lot(s)',            s.lots > 0  ? 'badge-green' : 'badge-gray');
+  }
+
+  _set(id, text, cls) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'badge ' + cls;
+  }
+
+  _empty(msg) {
+    return `<div style="padding:32px;text-align:center;color:var(--text3);font-size:13px;">${msg}</div>`;
+  }
+
+  // ── NOTE 1 : données par processus (colonnes horizontales) ──
+  renderProcTab(proc) {
+    const c = document.getElementById('proc-tab-content');
+    if (!c) return;
+    const entries = this.store.byProc(proc);
+    const meta    = PROCESS_LABELS[proc];
+    if (!entries.length) {
+      c.innerHTML = this._empty(`${meta.icon} Aucune donnée pour <strong>${meta.label}</strong>. Utilisez 💾 dans l'onglet.`);
+      return;
+    }
+    // Collect all unique field names (colonnes horizontales)
+    const allFields = [...new Set(entries.flatMap(e => Object.keys(e.fields)))];
+    const th = ['N° Lot', 'Horodatage', ...allFields, 'Statut', '']
+      .map(f => `<th style="white-space:nowrap;">${f}</th>`).join('');
+    const rows = entries.slice().reverse().map((e, i) => {
+      const bg = i % 2 === 1 ? 'background:rgba(100,160,255,0.03);' : '';
+      const cells = allFields.map(f => {
+        const v = e.fields[f] || '—';
+        const warn = v.includes('⚠') || v.toLowerCase().includes('hors') || v.toLowerCase().includes('non conf');
+        return `<td style="font-family:var(--mono);font-size:12px;white-space:nowrap;${warn?'color:var(--orange);':''}">${v}</td>`;
+      }).join('');
+      return `<tr style="${bg}">
+        <td><span class="batch-id">${e.lot}</span></td>
+        <td style="font-family:var(--mono);font-size:11px;color:var(--text3);white-space:nowrap;">${e.ts}</td>
+        ${cells}
+        <td><span class="badge ${e.sc}">${e.statut}</span></td>
+        <td><button onclick="(async()=>{await MES.store.remove('${e.id}');MES.renderer.renderAll();})()" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;" title="Supprimer">✕</button></td>
+      </tr>`;
+    }).join('');
+    c.innerHTML = `
+      <div style="padding:10px 14px 6px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border);">
+        <span style="font-size:18px;">${meta.icon}</span>
+        <span style="font-size:12px;font-weight:600;color:var(--text);">${meta.label}</span>
+        <span style="font-size:11px;color:var(--text3);margin-left:4px;">— ${allFields.length} paramètre(s) · ${entries.length} enreg.</span>
+        <button onclick="exportProcCSV('${proc}')" style="margin-left:auto;padding:4px 10px;background:transparent;border:1px solid var(--border2);color:var(--cyan);border-radius:4px;cursor:pointer;font-size:11px;">⬇ CSV</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="data-table" style="white-space:nowrap;">
+          <thead><tr>${th}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  // ── NOTE 2 : tableau global toutes données (horizontal) ──
+  renderGlobalTable() {
+    const c = document.getElementById('global-table-wrap');
+    if (!c) return;
+    const all = this.store.all;
+    if (!all.length) { c.innerHTML = this._empty('Aucune donnée enregistrée.'); return; }
+    const rows = all.map((e, i) => {
+      const meta = PROCESS_LABELS[e.proc];
+      const bg   = i % 2 === 1 ? 'background:rgba(100,160,255,0.03);' : '';
+      const fieldCells = Object.entries(e.fields).map(([k, v]) =>
+        `<td style="font-size:11px;font-family:var(--mono);white-space:nowrap;">${v}</td>`
+      ).join('');
+      return `<tr style="${bg}">
+        <td><span class="batch-id">${e.lot}</span></td>
+        <td style="white-space:nowrap;">${meta.icon} <span style="font-size:12px;color:var(--text2);">${meta.label}</span></td>
+        <td style="font-family:var(--mono);font-size:11px;color:var(--text3);white-space:nowrap;">${e.ts}</td>
+        ${fieldCells}
+        <td><span class="badge ${e.sc}">${e.statut}</span></td>
+      </tr>`;
+    }).join('');
+    // Collect all possible field names for the header
+    const allFields = [...new Set(all.flatMap(e => Object.keys(e.fields)))];
+    const thFields = allFields.map(f => `<th style="white-space:nowrap;">${f}</th>`).join('');
+    // Rebuild rows with consistent column alignment
+    const alignedRows = all.map((e, i) => {
+      const bg = i % 2 === 1 ? 'background:rgba(100,160,255,0.03);' : '';
+      const meta = PROCESS_LABELS[e.proc];
+      const cells = allFields.map(f => {
+        const v = e.fields[f] || '—';
+        const warn = v.includes('⚠') || v.toLowerCase().includes('non conf');
+        return `<td style="font-size:11px;font-family:var(--mono);white-space:nowrap;${warn?'color:var(--orange);':''}">${v}</td>`;
+      }).join('');
+      return `<tr style="${bg}">
+        <td><span class="batch-id">${e.lot}</span></td>
+        <td style="white-space:nowrap;">${meta.icon} <span style="font-size:12px;color:var(--text2);">${meta.label}</span></td>
+        <td style="font-family:var(--mono);font-size:11px;color:var(--text3);white-space:nowrap;">${e.ts}</td>
+        ${cells}
+        <td><span class="badge ${e.sc}">${e.statut}</span></td>
+      </tr>`;
+    }).join('');
+    c.innerHTML = `<div style="overflow-x:auto;"><table class="data-table" style="white-space:nowrap;">
+      <thead><tr><th>N° Lot</th><th>Processus</th><th>Horodatage</th>${thFields}<th>Statut</th></tr></thead>
+      <tbody>${alignedRows}</tbody>
+    </table></div>`;
+  }
+
+  // ── NOTE 3 : tableau unifié par N° lot (toutes étapes horizontales) ──
+  renderLotUnified() {
+    const c = document.getElementById('lot-unified-wrap');
+    if (!c) return;
+    const lotMap = this.store.byLot;
+    if (!lotMap.size) { c.innerHTML = this._empty('Enregistrez au moins une étape avec 💾 pour voir le suivi par lot.'); return; }
+
+    let html = '';
+    lotMap.forEach((batch, lotId) => {
+      const gs = batch.globalStatus;
+      const pills = PROCESS_ORDER.map(p => {
+        const last = batch.lastOf(p);
+        if (!last) return `<div class="step-pill empty" title="${PROCESS_LABELS[p].label}">${PROCESS_LABELS[p].icon}</div>`;
+        const cls = last.sc === 'badge-green' ? 'done' : last.sc === 'badge-red' ? 'err' : 'warn';
+        return `<div class="step-pill ${cls}" title="${PROCESS_LABELS[p].label}">${PROCESS_LABELS[p].icon} <span style="font-size:9px;">${PROCESS_LABELS[p].short}</span></div>`;
+      }).join('<span style="color:var(--text3);font-size:11px;padding:0 2px;">›</span>');
+
+      // For each process: collect all unique field names across entries
+      const procCols = PROCESS_ORDER.map(p => {
+        const last = batch.lastOf(p);
+        if (!last) return `<td style="padding:10px 12px;color:var(--text3);font-size:11px;text-align:center;vertical-align:middle;">—</td>`;
+        const lines = Object.entries(last.fields).map(([k, v]) => {
+          const warn = v.includes('⚠') || v.toLowerCase().includes('non conf');
+          return `<div style="margin-bottom:3px;"><span style="color:var(--text3);font-size:10px;">${k}:</span><br>
+            <span style="font-family:var(--mono);font-size:11px;${warn?'color:var(--orange);':'color:var(--text);'}">${v}</span></div>`;
+        }).join('');
+        return `<td style="padding:10px 12px;vertical-align:top;min-width:140px;">
+          <div style="margin-bottom:5px;"><span class="badge ${last.sc}" style="font-size:10px;">${last.statut}</span></div>
+          <div style="font-size:10px;color:var(--text3);margin-bottom:6px;font-family:var(--mono);">${last.ts}</div>
+          ${lines}
+        </td>`;
+      }).join('');
+
+      html += `
+        <div class="lot-block">
+          <div class="lot-block-header" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'block':'none'">
+            <span style="font-size:16px;">🏷</span>
+            <span class="batch-id" style="font-size:15px;">${lotId}</span>
+            <span style="font-size:11px;color:var(--text2);">${batch.stepsCount} / ${PROCESS_ORDER.length} étapes</span>
+            <div style="flex:1;margin:0 12px;display:flex;align-items:center;">${pills}</div>
+            <span class="badge ${gs.sc}">${gs.label}</span>
+            <span style="color:var(--text3);font-size:12px;margin-left:8px;">▾</span>
+          </div>
+          <div class="lot-block-body" style="display:block;overflow-x:auto;">
+            <table class="data-table" style="min-width:960px;white-space:nowrap;">
+              <thead><tr>
+                <th style="min-width:90px;">N° Lot</th>
+                ${PROCESS_ORDER.map(p => `<th style="min-width:140px;">${PROCESS_LABELS[p].icon} ${PROCESS_LABELS[p].label}</th>`).join('')}
+              </tr></thead>
+              <tbody><tr>
+                <td style="vertical-align:top;padding:10px 12px;"><span class="batch-id">${lotId}</span></td>
+                ${procCols}
+              </tr></tbody>
+            </table>
+          </div>
+        </div>`;
+    });
+    c.innerHTML = html;
+  }
+
+  // ── Monitoring filtré par processus ──
+  renderMonitoring() {
+    const c = document.getElementById('monitoring-live');
+    if (!c) return;
+    const proc = window._currentMonTab || 'all';
+    const entries = proc === 'all' ? this.store.all : this.store.byProc(proc).slice().reverse();
+    if (!entries.length) {
+      c.innerHTML = this._empty(proc === 'all'
+        ? 'Aucune donnée. Utilisez 💾 dans chaque onglet process.'
+        : 'Aucune donnée pour ce processus.');
+      return;
+    }
+    const allFields = [...new Set(entries.flatMap(e => Object.keys(e.fields)))];
+    const thFields  = allFields.map(f => `<th style="white-space:nowrap;">${f}</th>`).join('');
+    const rows = entries.map((e, i) => {
+      const meta = PROCESS_LABELS[e.proc];
+      const bg   = i % 2 === 1 ? 'background:rgba(100,160,255,0.03);' : '';
+      const cells = allFields.map(f => {
+        const v = e.fields[f] || '—';
+        return `<td style="font-family:var(--mono);font-size:11px;white-space:nowrap;">${v}</td>`;
+      }).join('');
+      return `<tr style="${bg}">
+        <td style="font-family:var(--mono);font-size:11px;color:var(--text3);white-space:nowrap;">${e.ts}</td>
+        <td style="white-space:nowrap;">${meta.icon} <span style="font-size:12px;color:var(--text2);">${meta.label}</span></td>
+        <td><span class="batch-id">${e.lot}</span></td>
+        ${cells}
+        <td><span class="badge ${e.sc}">${e.statut}</span></td>
+      </tr>`;
+    }).join('');
+    c.innerHTML = `<div style="overflow-x:auto;"><table class="data-table" style="white-space:nowrap;">
+      <thead><tr><th>Horodatage</th><th>Processus</th><th>N° Lot</th>${thFields}<th>Statut</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>`;
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// CLASSE 5 — MESController : orchestre le tout
+// ════════════════════════════════════════════════════════════════
+class MESController {
+  constructor() {
+    this.store    = new MESStore();
+    this.renderer = new UIRenderer(this.store);
+  }
+
+  _getActiveLot() {
+    return document.getElementById('batch-num')?.textContent?.trim()
+        || document.getElementById('qc-batch')?.value
+        || 'BT-2025-0001';
+  }
+
+  _v(id) {
+    const el = document.getElementById(id);
+    return el ? (el.value || '—') : '—';
+  }
+
+  async saveReception() {
+    const lot = this._getActiveLot();
+    const hum = parseFloat(this._v('humidite'));
+    const entry = new ProcessEntry('reception', lot, {
+      'N° Lot MP':   this._v('lot-mp'),
+      'Humidité MP': this._v('humidite') + ' %',
+      'Masse':       this._v('masse') + ' kg',
+      'Opérateur':   document.querySelector('#tab-0 .form-select')?.value || '—',
+      'Type vulc.':  document.querySelectorAll('#tab-0 .form-select')[1]?.value || '—'
+    }, hum > 2.5 ? 'Alerte humidité' : 'Conforme', hum > 2.5 ? 'badge-orange' : 'badge-green');
+    await this.store.add(entry);
+    this.renderer.renderAll();
+    showNotif('Prémix enregistré — ' + lot + ' (synchronisé cloud ☁)');
+  }
+
+  async saveMelange() {
+    const lot = this._getActiveLot();
+    const entry = new ProcessEntry('melange', lot, {
+      'Malaxeur':       document.querySelector('#tab-1 .form-select')?.value || 'B-02',
+      'Temp. interne':  this._v('temp-interne') || '112°C',
+      'Couple moteur':  this._v('couple-moteur') || '87 Nm',
+      'Vitesse rotors': this._v('vitesse-rotors') || '60 rpm',
+      'Énergie spéc.':  this._v('energie-spec') || '145 kJ/kg',
+      'Temp. cylindres':this._v('temp-cyl-melange') || '—'
+    }, 'Enregistré', 'badge-blue');
+    await this.store.add(entry);
+    this.renderer.renderAll();
+    showNotif('Mélange enregistré — ' + lot + ' (synchronisé cloud ☁)');
+  }
+
+  async saveLaboQC() {
+    const lot = this._v('qc-batch') !== '—' ? this._v('qc-batch') : this._getActiveLot();
+    const decision = document.getElementById('decision-text')?.textContent || '—';
+    const isOk = decision.includes('CONFORME'); const isNC = decision.includes('NON');
+    const entry = new ProcessEntry('laboQC', lot, {
+      'Couleur SMC': document.getElementById('couleur-melange')?.selectedOptions[0]?.text || '—',
+      'Mooney MU':   this._v('mooney-val') + ' MU',
+      'ML (dN·m)':   this._v('mh-val'),
+      'MH (dN·m)':   this._v('ml-val'),
+      'Ts2 (min)':   this._v('ts2-val'),
+      'T50 (min)':   this._v('t50-val'),
+      'T90 (min)':   this._v('t90-val'),
+      'Décision':    decision
+    }, isOk ? 'Conforme' : isNC ? 'Non conforme' : 'En analyse',
+       isOk ? 'badge-green' : isNC ? 'badge-red' : 'badge-orange');
+    await this.store.add(entry);
+    this.renderer.renderAll();
+    showNotif('Résultats QC enregistrés — ' + lot + ' (synchronisé cloud ☁)');
+  }
+
+  async saveRechauffage() {
+    const lot = this._getActiveLot();
+    const entry = new ProcessEntry('rechauffage', lot, {
+      'Moulin':        document.querySelector('#tab-3 .form-select')?.value || 'R-01',
+      'Temp. cible':   this._v('temp-cible-rec') || '75°C',
+      'Durée':         this._v('duree-rec') || '11 min',
+      'Zone max':      '78°C (Z4)',
+      'Vitesse nappe': this._v('vitesse-nappe') || '2.5 m/min',
+      'Écartement':    this._v('ecart-rec') || '4 mm'
+    }, 'Validé', 'badge-green');
+    await this.store.add(entry);
+    this.renderer.renderAll();
+    showNotif('Réchauffage enregistré — ' + lot + ' (synchronisé cloud ☁)');
+  }
+
+  async saveCalandrage() {
+    const lot = this._getActiveLot();
+    const entry = new ProcessEntry('calandrage', lot, {
+      'Calandre':       document.querySelector('#tab-4 .form-select')?.value || 'CAL-03',
+      'Épaisseur moy.': this._v('ep-sortie') || '2.18 mm',
+      'Vitesse':        this._v('vitesse-cal') || '4.2 m/min',
+      'Renfort':        this._v('renfort-cal') || 'RT-2025-0319',
+      'Opérateur':      document.querySelectorAll('#tab-4 .form-select')[1]?.value || '—',
+      'Réf. produit':   this._v('ref-produit') || 'CT-A42-NR'
+    }, 'Conforme', 'badge-green');
+    await this.store.add(entry);
+    this.renderer.renderAll();
+    showNotif('Calandrage enregistré — ' + lot + ' (synchronisé cloud ☁)');
+  }
+
+  async saveCapa() {
+    const lot = this._getActiveLot();
+    const typeNC = document.querySelector('#tab-7 .form-select')?.value || 'NC';
+    const entry = new ProcessEntry('capa', lot, {
+      'Type NC':      typeNC,
+      'Responsable':  document.querySelectorAll('#tab-7 .form-select')[1]?.value || '—',
+      'Action corr.': this._v('action-corr') || '—',
+      'Échéance':     this._v('echeance-capa') || '—',
+      'Avancement':   '0%'
+    }, 'Ouvert', 'badge-red');
+    await this.store.add(entry);
+    this.renderer.renderAll();
+    showNotif('NC enregistrée — CAPA créé pour ' + lot + ' (synchronisé cloud ☁)', 'warn');
+  }
+
+  async clearAll() {
+    if (!confirm('⚠ Effacer TOUTES les données sauvegardées sur le cloud ? Cette action est irréversible.')) return;
+    await this.store.clear();
+    this.renderer.renderAll();
+    showNotif('Toutes les données ont été effacées du cloud.', 'warn');
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// INSTANCIATION + WIRING des fonctions globales
+// ════════════════════════════════════════════════════════════════
+const MES = new MESController();
+
+// Fonctions globales appelées par les boutons HTML (async pour cloud)
+async function saveReception()  { await MES.saveReception(); }
+async function saveMelange()    { await MES.saveMelange(); }
+async function saveLaboQC()     { await MES.saveLaboQC(); }
+async function saveRechauffage(){ await MES.saveRechauffage(); }
+async function saveCalandrage() { await MES.saveCalandrage(); }
+async function saveCapa()       { await MES.saveCapa(); }
+
+// Navigation mini-tabs
+window._currentProcTab = 'reception';
+window._currentMonTab  = 'all';
+
+function switchProcTab(proc, btn) {
+  window._currentProcTab = proc;
+  document.querySelectorAll('.proc-tab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  MES.renderer.renderProcTab(proc);
+}
+function switchMonTab(proc, btn) {
+  window._currentMonTab = proc;
+  document.querySelectorAll('.mon-ptab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  MES.renderer.renderMonitoring();
+}
+
+// Export CSV par processus
+function exportProcCSV(proc) {
+  const entries = MES.store.byProc(proc);
+  if (!entries.length) { showNotif('Aucune donnée à exporter', 'info'); return; }
+  const fields  = [...new Set(entries.flatMap(e => Object.keys(e.fields)))];
+  const header  = ['N° Lot', 'Horodatage', 'Statut', ...fields].join(';');
+  const rows    = entries.map(e => [e.lot, e.ts, e.statut, ...fields.map(f => e.fields[f] || '')].join(';'));
+  const csv     = [header, ...rows].join('\n');
+  const a       = document.createElement('a');
+  a.href        = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+  a.download    = 'trace_' + proc + '_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  showNotif('Export CSV — ' + PROCESS_LABELS[proc].label, 'info');
+}
+
+// Export CSV global
+function exportCSV() {
+  const all    = MES.store.all;
+  if (!all.length) { showNotif('Aucune donnée à exporter', 'info'); return; }
+  const fields  = [...new Set(all.flatMap(e => Object.keys(e.fields)))];
+  const header  = ['N° Lot', 'Processus', 'Horodatage', 'Statut', ...fields].join(';');
+  const rows    = all.map(e => [e.lot, PROCESS_LABELS[e.proc].label, e.ts, e.statut, ...fields.map(f => e.fields[f] || '')].join(';'));
+  const csv     = [header, ...rows].join('\n');
+  const a       = document.createElement('a');
+  a.href        = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+  a.download    = 'tracerubber_global_' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click();
+  showNotif('Export global CSV téléchargé', 'info');
+}
+
+// Initialisation au chargement — charge depuis le cloud
+document.addEventListener('DOMContentLoaded', async () => {
+  // Afficher un indicateur de chargement cloud
+  const cloudLoader = document.createElement('div');
+  cloudLoader.id = 'cloud-loader';
+  cloudLoader.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#0a1a2b;border:1px solid rgba(6,182,212,0.4);color:#06b6d4;padding:10px 22px;border-radius:8px;font-size:13px;z-index:9998;';
+  cloudLoader.textContent = '☁ Chargement des données depuis le cloud…';
+  document.body.appendChild(cloudLoader);
+
+  await MES.store.loadFromCloud();
+  MES.renderer.renderAll();
+
+  cloudLoader.remove();
+  const s = MES.store.stats;
+  if (s.total > 0) showNotif('☁ ' + s.total + ' enregistrement(s) chargé(s) depuis le cloud — ' + s.lots + ' lot(s)', 'info');
+});
+
+// Bouton effacement global (accessible depuis l'UI)
+async function clearAllData() { await MES.clearAll(); }
+
+const style = document.createElement('style');
+style.textContent = '@keyframes slideIn{from{transform:translateX(20px);opacity:0}to{transform:translateX(0);opacity:1}}';
+document.head.appendChild(style);
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║              SYSTÈME D'AUTHENTIFICATION POO                  ║
+// ║         Gestion rôles · Restriction onglets · Session        ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// ── CLASSE User ──────────────────────────────────────────────────
+class User {
+  constructor(login, password, nom, prenom, role, tabsAllowed) {
+    this.login      = login;
+    this.password   = password;   // en prod : hash bcrypt côté serveur
+    this.nom        = nom;
+    this.prenom     = prenom;
+    this.role       = role;       // 'admin' | 'labo' | 'operateur'
+    this.tabsAllowed = tabsAllowed; // tableau d'indices d'onglets autorisés
+  }
+
+  get fullName() { return this.prenom + ' ' + this.nom; }
+  get initials() { return (this.prenom[0] + this.nom[0]).toUpperCase(); }
+
+  canAccess(tabIdx) {
+    return this.tabsAllowed.includes('*') || this.tabsAllowed.includes(tabIdx);
+  }
+}
+
+// ── CLASSE AuthManager ────────────────────────────────────────────
+class AuthManager {
+  static SESSION_KEY = 'tracerubber_session_v1';
+
+  constructor(users) {
+    this.users      = users;        // User[]
+    this.current    = null;         // User connecté
+    this._loadSession();
+  }
+
+  // Tous les onglets : [0]Prémix [1]Mélange [2]Labo [3]Réchauffage [4]Calandrage [5]Monitoring [6]Traçabilité [7]CAPA
+  static get TAB_NAMES() {
+    return ['Réception/Prémix','Mélange','Labo/QC','Réchauffage','Calandrage','Monitoring','Traçabilité','CAPA/NC'];
+  }
+
+  login(loginStr, password) {
+    const user = this.users.find(u => u.login.toLowerCase() === loginStr.toLowerCase() && u.password === password);
+    if (!user) return false;
+    this.current = user;
+    this._saveSession(user.login);
+    return true;
+  }
+
+  logout() {
+    this.current = null;
+    sessionStorage.removeItem(AuthManager.SESSION_KEY);
+  }
+
+  _saveSession(login) {
+    sessionStorage.setItem(AuthManager.SESSION_KEY, login);
+  }
+
+  _loadSession() {
+    const saved = sessionStorage.getItem(AuthManager.SESSION_KEY);
+    if (saved) {
+      this.current = this.users.find(u => u.login === saved) || null;
+    }
+  }
+
+  get isLoggedIn() { return this.current !== null; }
+}
+
+// ── CLASSE UIAuthController ───────────────────────────────────────
+class UIAuthController {
+  constructor(auth) {
+    this.auth = auth;
+  }
+
+  /** Applique les restrictions d'onglets selon le rôle */
+  applyTabRestrictions() {
+    const user = this.auth.current;
+    if (!user) return;
+
+    const tabs   = document.querySelectorAll('.tab');
+    const panels = document.querySelectorAll('.tab-panel');
+
+    // Afficher/masquer l'onglet Admin (index 8) uniquement pour admin
+    const adminBtn = document.getElementById('tab-admin-btn');
+    if (adminBtn) adminBtn.style.display = user.role === 'admin' ? '' : 'none';
+
+    tabs.forEach((tab, i) => {
+      if (user.canAccess(i)) {
+        tab.style.display     = '';
+        tab.style.opacity     = '1';
+        tab.style.pointerEvents = '';
+        tab.title             = '';
+      } else {
+        tab.style.display = 'none'; // masquer complètement
+      }
+    });
+
+    // Activer le premier onglet autorisé
+    const firstAllowed = [...tabs].findIndex((t, i) => user.canAccess(i));
+    if (firstAllowed >= 0) {
+      const safeSwitchTab = window._safeSwitchTab || switchTab;
+      safeSwitchTab(firstAllowed);
+    }
+  }
+
+  /** Affiche l'app après login */
+  showApp() {
+    const user = this.auth.current;
+    document.getElementById('login-overlay').style.display  = 'none';
+    document.getElementById('app-wrapper').style.display    = '';
+    document.getElementById('user-display').textContent     = user.fullName;
+
+    const roleLabels = { admin:'Administrateur', labo:'Laborantin', operateur:'Opérateur' };
+    const roleColors = { admin:'badge-blue', labo:'badge-green', operateur:'badge-orange' };
+    const rb = document.getElementById('role-badge');
+    rb.textContent  = roleLabels[user.role] || user.role;
+    rb.className    = 'badge ' + (roleColors[user.role] || 'badge-gray');
+
+    this.applyTabRestrictions();
+  }
+
+  /** Revient à l'écran de login */
+  showLogin() {
+    document.getElementById('app-wrapper').style.display   = 'none';
+    document.getElementById('login-overlay').style.display = 'flex';
+    document.getElementById('inp-login').value  = '';
+    document.getElementById('inp-pass').value   = '';
+    document.getElementById('login-error').style.display = 'none';
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  DÉCLARATION DES UTILISATEURS
+//  Accès onglets : 0=Prémix 1=Mélange 2=Labo 3=Réchauffage
+//                 4=Calandrage 5=Monitoring 6=Traçabilité 7=CAPA
+// ══════════════════════════════════════════════════════════════════
+const USERS = [
+  new User(
+    'MZakaria',          // login
+    'Admin@2025!',       // mot de passe
+    'Zakaria', 'M.',
+    'admin',
+    ['*']               // accès TOTAL
+  ),
+  new User(
+    'NEnnajarai',        // login
+    'Labo@Trace#N1',     // mot de passe
+    'Ennajarai', 'N.',
+    'labo',
+    [2, 6]              // Labo/QC + Traçabilité uniquement
+  ),
+  new User(
+    'IMardad',           // login
+    'Labo@Trace#I2',     // mot de passe
+    'Mardad', 'I.',
+    'labo',
+    [2, 6]              // Labo/QC + Traçabilité uniquement
+  )
+];
+
+// ── Instanciation ──────────────────────────────────────────────────
+const AUTH   = new AuthManager(USERS);
+const AUTH_UI = new UIAuthController(AUTH);
+
+// ── Fonctions globales appelées par l'HTML du login ───────────────
+function doLogin() {
+  const loginVal = document.getElementById('inp-login').value.trim();
+  const passVal  = document.getElementById('inp-pass').value;
+  const btn      = document.getElementById('login-btn');
+
+  btn.textContent = 'Connexion...';
+  btn.style.opacity = '0.7';
+
+  setTimeout(async () => {
+    if (AUTH.login(loginVal, passVal)) {
+      AUTH_UI.showApp();
+      showNotif('Bienvenue, ' + AUTH.current.fullName + ' ! Chargement des données cloud…', 'info');
+      await MES.store.loadFromCloud();
+      MES.renderer.renderAll();
+      const s = MES.store.stats;
+      if (s.total > 0) showNotif('☁ ' + s.total + ' enregistrement(s) chargé(s) — ' + s.lots + ' lot(s)', 'info');
+      else showNotif('Bienvenue, ' + AUTH.current.fullName + ' !', 'success');
+      // Afficher indicateur storage
+      const info = MES.store.storageInfo;
+      const badge = document.getElementById('storage-driver-badge');
+      if (badge) { badge.textContent = info.label; badge.style.color = info.color; }
+    } else {
+      document.getElementById('login-error').style.display = 'block';
+      document.getElementById('inp-pass').value = '';
+      document.getElementById('inp-pass').focus();
+    }
+    btn.textContent = 'Connexion →';
+    btn.style.opacity = '1';
+  }, 400); // délai visuel
+}
+
+function doLogout() {
+  if (!confirm('Se déconnecter de TraceRubber MES ?')) return;
+  AUTH.logout();
+  AUTH_UI.showLogin();
+}
+
+function togglePass() {
+  const p = document.getElementById('inp-pass');
+  const e = document.getElementById('eye-icon');
+  if (p.type === 'password') { p.type = 'text'; e.textContent = '🙈'; }
+  else                        { p.type = 'password'; e.textContent = '👁'; }
+}
+
+// Surcharge de switchTab pour vérifier les droits
+window._safeSwitchTab = function(idx) {
+  if (AUTH.isLoggedIn && !AUTH.current.canAccess(idx)) {
+    // Tab admin (8) : réservé admin
+    if (idx === 8 && AUTH.current.role !== 'admin') {
+      showNotif('Accès non autorisé — Espace Administration réservé à l\'Administrateur.', 'error');
+      return;
+    }
+    if (idx !== 8) {
+      showNotif('Accès non autorisé pour votre rôle.', 'error');
+      return;
+    }
+  }
+  switchTab(idx);
+};
+
+// Patch les onglets de la barre de navigation pour passer par la vérification
+document.querySelectorAll('.tab').forEach((tab, i) => {
+  tab.onclick = () => window._safeSwitchTab(i);
+});
+
+// Vérification session au chargement (si session déjà active)
+document.addEventListener('DOMContentLoaded', async () => {
+  if (AUTH.isLoggedIn) {
+    AUTH_UI.showApp();
+    await MES.store.loadFromCloud();
+    MES.renderer.renderAll();
+  } else {
+    document.getElementById('inp-login').focus();
+  }
+});
+
+</script>
+</div><!-- /app-wrapper -->
+</body>
+</html>
